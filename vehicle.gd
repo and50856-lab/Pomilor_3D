@@ -359,6 +359,19 @@ func add_hole(pos: Vector3, normal: Vector3) -> void:
     _holes.append(mi)
 
 
+# Удар битой/кулаком: по колёсу — только шина, по кузову — повреждение (взрыва от колёс нет).
+func melee_hit(pos: Vector3, dmg: float) -> void:
+    if wrecked:
+        return
+    var lp: Vector3 = to_local(pos)
+    for i in 4:
+        var m: Vector3 = mounts[i]
+        if absf(lp.x - m.x) < 0.3 and Vector2(lp.y, lp.z - m.z).length() < wheel_r + 0.12 and lp.y < wheel_r * 0.9:
+            tire_hit(i, dmg * 2.5)
+            return
+    apply_damage(dmg * 2.0)
+
+
 func tire_hit(i: int, dmg: float) -> void:
     tire_hp[i] = float(tire_hp[i]) - dmg / 40.0
     if float(tire_hp[i]) <= 0.0 and int(tire_state[i]) == 0:
@@ -385,8 +398,10 @@ func apply_damage(d: float) -> void:
     if wrecked:
         return
     hp = maxf(hp - d, 0.0)
+    if burning:
+        burn_t -= d * 0.012
     _update_stage()
-    if driver_npc != null and is_instance_valid(driver_npc) and _stage >= 1 and mode != Mode.AI_FREE:
+    if driver_npc != null and is_instance_valid(driver_npc) and _stage >= 2 and mode != Mode.AI_FREE:
         driver_npc.call("bail_out", self, true)
 
 
@@ -454,6 +469,9 @@ func _apply_stage_fx() -> void:
 
 
 func blast(dir: Vector3, f: float, dmg: float) -> void:
+    if not wrecked and dmg * f >= max_hp * 0.9:
+        explode_now()
+        return
     if mode == Mode.AI_LANE:
         set_ai_phys(true)
     wake()
@@ -841,6 +859,8 @@ func _runover() -> void:
             n3.call("take_hit", "torso", dmg, dirv, self)
         elif n3.has_method("take_damage"):
             n3.call("take_damage", dmg * 0.5, dirv)
+            if n3.has_method("hit_by_vehicle"):
+                n3.call("hit_by_vehicle", dirv * absf(speed_ms) * 0.8 + Vector3(0, 3.0, 0))
         Sfx.play3d("crash", global_position, -2.0, 1.0, 60.0)
 
 

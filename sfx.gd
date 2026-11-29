@@ -5,7 +5,7 @@ const RATE: int = 22050
 const NAMES: Array = [
     "step", "jump", "land", "door_open", "door_close", "deagle", "rifle", "shotgun", "pump",
     "rpg", "explosion", "reload", "empty", "swing", "punch", "bat_hit", "pain", "scream",
-    "horn", "crash", "pickup", "click", "engine", "skid", "pop",
+    "horn", "crash", "pickup", "click", "engine", "skid", "pop", "clang",
 ]
 
 var sounds: Dictionary = {}
@@ -231,6 +231,11 @@ func _synth(n: String) -> AudioStreamWAV:
         "pickup":
             b = _buf(0.18)
             b = _tone(b, 0.0, 0.14, 500.0, 900.0, 0.5, 12.0)
+        "clang":
+            b = _buf(0.35)
+            b = _tone(b, 0.0, 0.3, 520.0, 300.0, 0.5, 9.0, 2)
+            b = _tone(b, 0.0, 0.25, 910.0, 700.0, 0.25, 12.0)
+            b = _noise(b, 0.0, 0.05, 0.8, 50.0, 0.6)
         "pop":
             b = _buf(0.3)
             b = _noise(b, 0.0, 0.25, 1.0, 14.0, 0.5)

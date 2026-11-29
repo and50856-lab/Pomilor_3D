@@ -183,6 +183,9 @@ func _scan(phys: bool) -> Vector3:
         if not is_instance_valid(w):
             continue
         var o: Vector3 = (w as Node3D).global_position - me
+        var dy: float = (w as Node3D).global_position.y - veh.global_position.y
+        if dy > 2.6 or dy < -2.0:
+            continue
         var f: float = o.dot(fwd)
         if f < 0.3 or f > 17.0:
             continue
@@ -364,7 +367,7 @@ func update(dt: float) -> void:
                 ghost_t = 4.0
                 blocked_t = 0.0
         if maneuver == 0 and not light_room:
-            if (obs.y == 1.0 and stopped_t > 3.5) or (obs.y == 2.0 and stopped_t > 6.0) or (obs.y == 3.0 and stopped_t > 2.5):
+            if (obs.y == 1.0 and stopped_t > (1.0 if panic else 3.5)) or (obs.y == 2.0 and stopped_t > (1.5 if panic else 6.0)) or (obs.y == 3.0 and stopped_t > (1.0 if panic else 2.5)):
                 avoid_target = _pick_side(obs)
                 if phys and _rear_clear():
                     maneuver = 1

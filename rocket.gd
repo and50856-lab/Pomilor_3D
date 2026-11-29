@@ -6,6 +6,7 @@ var vel: Vector3 = Vector3.ZERO
 var shooter = null
 var life: float = 0.0
 var _hit_n: Vector3 = Vector3.ZERO
+var _done: bool = false
 
 
 static func launch(pos: Vector3, dir: Vector3, who) -> void:
@@ -49,7 +50,7 @@ func _physics_process(delta: float) -> void:
     life += delta
     var from: Vector3 = global_position
     var to: Vector3 = from + vel * delta
-    var q := PhysicsRayQueryParameters3D.create(from, to, Const.L_WORLD | Const.L_VEH)
+    var q := PhysicsRayQueryParameters3D.create(from, to, Const.L_WORLD | Const.L_VEH | Const.L_SHOOT)
     var hit: Dictionary = get_world_3d().direct_space_state.intersect_ray(q)
     var end: Vector3 = to
     if not hit.is_empty():
@@ -71,6 +72,9 @@ func _physics_process(delta: float) -> void:
 
 
 func _boom() -> void:
+    if _done:
+        return
+    _done = true
     set_physics_process(false)
     var p: Vector3 = global_position
     Combat.explode(p, 9.0, 260.0, shooter)

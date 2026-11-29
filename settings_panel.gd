@@ -77,7 +77,7 @@ func _cycle(id: String, dir: int) -> void:
         "graphics":
             Settings.graphics = wrapi(Settings.graphics + dir, 0, 5)
         "shadows":
-            Settings.shadows = wrapi(Settings.shadows + dir, 0, 5)
+            Settings.shadows = wrapi(Settings.shadows + dir + 1, 0, 6) - 1
         "view":
             Settings.view_distance = wrapi(Settings.view_distance + dir, 0, 5)
         "aa":
@@ -107,7 +107,7 @@ func _text(id: String) -> String:
         "graphics":
             return Settings.LEVELS[Settings.graphics]
         "shadows":
-            return Settings.LEVELS[Settings.shadows]
+            return "Выкл" if Settings.shadows < 0 else Settings.LEVELS[Settings.shadows]
         "view":
             return Settings.LEVELS[Settings.view_distance]
         "aa":

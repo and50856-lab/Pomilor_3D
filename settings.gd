@@ -24,7 +24,7 @@ const SEG_RINGS: Array = [2, 3, 4, 5, 6]
 const LAMP_SEG: Array = [4, 6, 8, 12, 16]
 const SKID_CAP: Array = [40, 100, 250, 500, 1000]
 const SMOKE_AMOUNT: Array = [4, 8, 14, 26, 48]
-const HOLE_CAP: Array = [8, 20, 50, 120, 300]
+const HOLE_CAP: Array = [60, 120, 250, 500, 1000]
 const PHYS_CARS: Array = [2, 3, 4, 6, 10]
 const RAGDOLL_CAP: Array = [1, 2, 3, 5, 8]
 const TEX_SIZE: Array = [128, 256, 256, 512, 1024]
@@ -43,6 +43,7 @@ var sensitivity: float = 1.0
 var fov: float = 75.0
 var show_fps: bool = true
 var aim_toggle: bool = false
+var layout: Dictionary = {}
 
 var env: Environment = null
 var sun: DirectionalLight3D = null
@@ -65,7 +66,7 @@ func load_settings() -> void:
         save_settings()
         return
     graphics = clampi(int(cf.get_value("g", "graphics", graphics)), 0, 4)
-    shadows = clampi(int(cf.get_value("g", "shadows", shadows)), 0, 4)
+    shadows = clampi(int(cf.get_value("g", "shadows", shadows)), -1, 4)
     view_distance = clampi(int(cf.get_value("g", "view", view_distance)), 0, 4)
     aa = clampi(int(cf.get_value("g", "aa", aa)), 0, 4)
     aniso = clampi(int(cf.get_value("g", "aniso", aniso)), 0, 4)
@@ -75,6 +76,10 @@ func load_settings() -> void:
     fov = clampf(float(cf.get_value("p", "fov", fov)), 60.0, 100.0)
     show_fps = bool(cf.get_value("p", "show_fps", show_fps))
     aim_toggle = bool(cf.get_value("p", "aim_toggle", aim_toggle))
+    layout.clear()
+    if cf.has_section("layout"):
+        for key in cf.get_section_keys("layout"):
+            layout[key] = cf.get_value("layout", key)
 
 
 func _auto_defaults() -> void:
@@ -107,6 +112,8 @@ func save_settings() -> void:
     cf.set_value("p", "fov", fov)
     cf.set_value("p", "show_fps", show_fps)
     cf.set_value("p", "aim_toggle", aim_toggle)
+    for key in layout.keys():
+        cf.set_value("layout", str(key), layout[key])
     cf.save(PATH)
 
 
@@ -205,11 +212,12 @@ func _apply_viewport() -> void:
         4:
             vp.anisotropic_filtering_level = Viewport.ANISOTROPY_16X
     vp.use_debanding = graphics >= 2
-    vp.positional_shadow_atlas_size = [1024, 2048, 2048, 4096, 4096][shadows]
+    vp.positional_shadow_atlas_size = [1024, 2048, 2048, 4096, 4096][maxi(shadows, 0)]
 
 
 func _apply_shadows() -> void:
-    RenderingServer.directional_shadow_atlas_set_size(SHADOW_ATLAS[shadows], shadows < 3)
+    var si: int = maxi(shadows, 0)
+    RenderingServer.directional_shadow_atlas_set_size(SHADOW_ATLAS[si], si < 3)
     var q: Array = [
         RenderingServer.SHADOW_QUALITY_HARD,
         RenderingServer.SHADOW_QUALITY_SOFT_VERY_LOW,
@@ -217,12 +225,14 @@ func _apply_shadows() -> void:
         RenderingServer.SHADOW_QUALITY_SOFT_MEDIUM,
         RenderingServer.SHADOW_QUALITY_SOFT_ULTRA,
     ]
-    RenderingServer.directional_soft_shadow_filter_set_quality(q[shadows])
-    RenderingServer.positional_soft_shadow_filter_set_quality(q[shadows])
+    RenderingServer.directional_soft_shadow_filter_set_quality(q[si])
+    RenderingServer.positional_soft_shadow_filter_set_quality(q[si])
     if sun == null:
         return
-    sun.shadow_enabled = true
-    sun.directional_shadow_max_distance = SHADOW_DIST[shadows]
+    sun.shadow_enabled = shadows >= 0
+    if shadows < 0:
+        return
+    sun.directional_shadow_max_distance = SHADOW_DIST[si]
     if shadows == 0:
         sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
     elif shadows <= 2:

@@ -13,6 +13,10 @@ var pos_rest: Dictionary = {}
 var t: float = 0.0
 var getup_t: float = -1.0
 var life: float = 25.0
+var _hold: PinJoint3D = null
+var _hold_t: float = 0.0
+var _hold_car: Vehicle = null
+var _far_t: float = 0.0
 
 
 static func can_spawn() -> bool:
@@ -95,12 +99,39 @@ static func make(rig_: Humanoid, vel: Vector3, push: Vector3, getup_after: float
     return r
 
 
+# Человека «подхватило» капотом: на короткое время прижимает к машине (как в GTA), потом отпускает.
+func attach_to(v: Vehicle, secs: float) -> void:
+    if parts.is_empty():
+        return
+    var rb: RigidBody3D = parts[1]["rb"]
+    var j := PinJoint3D.new()
+    add_child(j)
+    j.global_position = rb.global_position
+    j.node_a = j.get_path_to(v)
+    j.node_b = j.get_path_to(rb)
+    _hold = j
+    _hold_t = secs
+    _hold_car = v
+
+
 func _exit_tree() -> void:
     count = maxi(0, count - 1)
 
 
 func _physics_process(delta: float) -> void:
     t += delta
+    if _hold != null:
+        _hold_t -= delta
+        if _hold_t <= 0.0 or not is_instance_valid(_hold_car) or absf(_hold_car.speed_ms) > 12.0:
+            _hold.queue_free()
+            _hold = null
+    _far_t += delta
+    if _far_t > 1.0:
+        _far_t = 0.0
+        var pl: Node3D = Game.player as Node3D
+        if pl != null and getup_t <= 0.0 and (parts[0]["rb"] as RigidBody3D).global_position.distance_to(pl.global_position) > 60.0:
+            queue_free()
+            return
     for pp in parts:
         var rb: RigidBody3D = pp["rb"]
         var pv: Node3D = pp["pv"]

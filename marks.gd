@@ -6,10 +6,17 @@ extends Node3D
 var cap: int = 0
 var mm: MultiMesh = null
 var head: int = 0
+var cull: float = 0.0
+var pos: PackedVector3Array = PackedVector3Array()
+var act: PackedByteArray = PackedByteArray()
+var _t: float = 0.0
 
 
-func setup(capacity: int, tex: Texture2D) -> void:
+func setup(capacity: int, tex: Texture2D, cull_dist: float = 0.0) -> void:
     cap = capacity
+    cull = cull_dist
+    pos.resize(maxi(capacity, 0))
+    act.resize(maxi(capacity, 0))
     if cap <= 0:
         return
     mm = MultiMesh.new()
@@ -36,10 +43,35 @@ func setup(capacity: int, tex: Texture2D) -> void:
     add_child(mmi)
 
 
-func add(pos: Vector3, normal: Vector3, size: float) -> void:
+func add(p: Vector3, normal: Vector3, size: float) -> void:
     if cap <= 0 or mm == null:
         return
+    var slot: int = head
+    for k in cap:
+        var i: int = (head + k) % cap
+        if act[i] == 0:
+            slot = i
+            break
     var b: Basis = Effects.surface_basis(normal)
-    var xf := Transform3D(Basis(b.x * size, b.y, b.z * size), pos + normal.normalized() * 0.02)
-    mm.set_instance_transform(head, xf)
-    head = (head + 1) % cap
+    var xf := Transform3D(Basis(b.x * size, b.y, b.z * size), p + normal.normalized() * 0.04)
+    mm.set_instance_transform(slot, xf)
+    pos[slot] = p
+    act[slot] = 1
+    head = (slot + 1) % cap
+
+
+func _process(delta: float) -> void:
+    if cap <= 0 or cull <= 0.0:
+        return
+    _t += delta
+    if _t < 0.5:
+        return
+    _t = 0.0
+    var pl: Node3D = Game.player as Node3D
+    if pl == null:
+        return
+    var pp: Vector3 = pl.global_position
+    for i in cap:
+        if act[i] == 1 and pos[i].distance_to(pp) > cull:
+            act[i] = 0
+            mm.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3.ZERO), Vector3(0, -100, 0)))

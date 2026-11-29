@@ -224,20 +224,21 @@ static func scorch(pos: Vector3, normal: Vector3, size: float) -> void:
         Game.scorch_marks.add(pos, normal, size)
 
 
-# Прогрев эффектов на экране загрузки (убирает подвисание при первом выстреле).
-static func prewarm(pos: Vector3) -> void:
+# Прогрев эффектов на экране загрузки: короткоживущие копии, потом GameWorld их удаляет.
+static func prewarm(pos: Vector3) -> Array:
+    var out: Array = []
     if Game.world == null:
-        return
-    sparks(pos, Vector3.UP)
-    blood(pos, Vector3.UP)
-    explosion(pos)
-    bullet_hole(pos, Vector3.UP, null)
-    var e: CPUParticles3D = make_smoke(Game.world, pos, 6, 0.4, Color(0.5, 0.5, 0.5), 0.4, 0.8, 1.0)
+        return out
+    out.append(_burst(pos, Vector3.UP, _get_spark_mesh(), 4, 0.15, 1.0, 2.0, 30.0, 5.0, Color(1.0, 0.8, 0.4), 0.5, 1.0))
+    out.append(_burst(pos, Vector3.UP, _get_spark_mesh(), 4, 0.15, 1.0, 2.0, 30.0, 5.0, Color(0.55, 0.02, 0.02), 0.5, 1.0))
+    var e: CPUParticles3D = make_smoke(Game.world, pos, 4, 0.2, Color(0.5, 0.5, 0.5), 0.3, 0.5, 1.0)
     e.global_position = pos
     e.emitting = true
-    var f: CPUParticles3D = make_fire(Game.world, pos, 6)
+    out.append(e)
+    var f: CPUParticles3D = make_fire(Game.world, pos, 4)
     f.global_position = pos
+    f.lifetime = 0.2
     f.emitting = true
-    var t: SceneTreeTimer = Game.get_tree().create_timer(1.5)
-    t.timeout.connect(e.queue_free)
-    t.timeout.connect(f.queue_free)
+    out.append(f)
+    flash(pos, 0.5, 0.2, Color(1.0, 0.8, 0.4))
+    return out

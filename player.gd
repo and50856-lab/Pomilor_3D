@@ -66,6 +66,7 @@ var muzzle_flash_mi: MeshInstance3D
 var _flash_t: float = 0.0
 var _wall_tgt: float = 0.0
 var _wall: float = 0.0
+var _rag: Ragdoll = null
 var vm_ads_pos: Vector3 = Vector3(0.0, -0.14, -0.3)
 
 
@@ -183,12 +184,19 @@ func _apply_view_mode() -> void:
     rig.visible = true
     rig.set_shadow_only(false)
     rig.set_fp_mode(not third, false)
-    vm.visible = (not third) and not dead
+    vm.visible = false
 
 
 # ---------- кадр ----------
 
 func _process(delta: float) -> void:
+    if _rag != null and is_instance_valid(_rag) and not _rag.parts.is_empty():
+        var hp0: Vector3 = (_rag.parts[0]["rb"] as RigidBody3D).global_position
+        var lk0: Vector2 = Ctl.take_look()
+        cam_yaw -= lk0.x * 0.0032 * Settings.sensitivity
+        cam_rig.global_transform = Transform3D(Basis.from_euler(Vector3(-0.5, cam_yaw, 0.0)), hp0 + Vector3(0, 0.9, 0))
+        car_arm.spring_length = 3.2
+        return
     if _flash_t > 0.0:
         _flash_t -= delta
         if _flash_t <= 0.0:
@@ -208,6 +216,8 @@ func _process(delta: float) -> void:
         cam_pitch = clampf(cam_pitch - lk.y * sens, -1.4, 1.35)
     head.rotation = Vector3(cam_pitch, cam_yaw, 0.0)
     var hs: float = Vector2(velocity.x, velocity.z).length()
+    if Game.noclip_on:
+        hs = 0.0
     bob_t += hs * delta * 1.9
     if not third and is_on_floor() and not dead:
         head.position.y = 1.62 + sin(bob_t * 2.0) * 0.03 * minf(hs / 4.0, 1.0)
@@ -220,7 +230,7 @@ func _process(delta: float) -> void:
 
 
 func _update_rig(delta: float, hs: float) -> void:
-    if dead:
+    if dead or _rag != null:
         return
     var face: float = cam_yaw
     var recently: bool = float(Time.get_ticks_msec()) / 1000.0 - last_fire_t < 2.0
@@ -231,12 +241,8 @@ func _update_rig(delta: float, hs: float) -> void:
     var fwd_v: Vector3 = Vector3(-sin(rig_yaw), 0.0, -cos(rig_yaw))
     var vflat: Vector3 = Vector3(velocity.x, 0.0, velocity.z)
     rig.walk_sign = 1.0 if (hs < 0.5 or vflat.dot(fwd_v) >= 0.0) else -1.0
-    if third:
-        rig.position = Vector3.ZERO
-        rig.set_fp_mode(false)
-    else:
-        rig.position = Vector3(sin(rig_yaw) * 0.2, 0.0, cos(rig_yaw) * 0.2)
-        rig.set_fp_mode(true, cam_pitch < -0.5)
+    rig.position = Vector3.ZERO
+    rig.set_fp_mode(not third)
     rig.speed = hs
     rig.run_amt = 1.0 if (Ctl.run and hs > 4.5) else 0.0
     rig.pitch_aim = cam_pitch * 0.7
@@ -274,6 +280,8 @@ func _car_camera(lk: Vector2, sens: float, delta: float) -> void:
 func _physics_process(delta: float) -> void:
     fire_cd = maxf(0.0, fire_cd - delta)
     busy_t = maxf(0.0, busy_t - delta)
+    if _rag != null:
+        return
     if in_vehicle != null:
         _regen(delta)
         var v: Vehicle = in_vehicle
@@ -293,7 +301,7 @@ func _physics_process(delta: float) -> void:
         return
     _regen(delta)
     _update_ads()
-    if Game.admin_noclip:
+    if Game.noclip_on:
         _fly(delta)
         _weapon_logic(delta)
         return
@@ -334,6 +342,7 @@ func _move(delta: float) -> void:
         Sfx.play3d("land", global_position, -2.0, randf_range(0.9, 1.1), 40.0)
         if _prev_vy < -12.5:
             take_damage((absf(_prev_vy) - 12.5) * 8.0, Vector3.UP)
+            knock_down(Vector3(velocity.x, 0.0, velocity.z) * 0.5 + Vector3(0, 1.0, 0), 2.5)
     _was_floor = is_on_floor()
     var hsp: float = hv.length()
     if is_on_floor() and hsp > 0.5:
@@ -644,6 +653,7 @@ func _shoot(wd: Dictionary, kind: String) -> void:
     cam_pitch = minf(cam_pitch + rc * 0.4 * randf_range(0.7, 1.2), 1.35)
     cam_yaw += randf_range(-0.3, 0.3) * rc * 0.3
     rig.play("recoil", 0.15)
+    rig.kick = 1.0
     _flash()
     if id == "mossberg":
         var t: SceneTreeTimer = get_tree().create_timer(0.45)
@@ -720,6 +730,34 @@ func take_damage(dmg: float, _dir: Vector3) -> void:
         _die()
 
 
+# Игрока сбило машиной / он упал с высоты: тряпичная кукла, камера следует за телом.
+func knock_down(vel: Vector3, secs: float) -> void:
+    if _rag != null or dead or in_vehicle != null or Game.noclip_on or not Ragdoll.can_spawn():
+        return
+    busy_t = secs + 1.0
+    Ctl.t_fire = false
+    collision_layer = 0
+    shape_node.set_deferred("disabled", true)
+    rig.set_fp_mode(false)
+    _rag = Ragdoll.make(rig, vel, vel * 0.5, secs, self)
+    car_cam.current = true
+
+
+func recovered(pos: Vector3, yaw_: float) -> void:
+    _rag = null
+    global_position = pos
+    cam_yaw = yaw_
+    collision_layer = Const.L_CHAR
+    shape_node.set_deferred("disabled", false)
+    velocity = Vector3.ZERO
+    busy_t = 0.3
+    _apply_view_mode()
+
+
+func hit_by_vehicle(vel: Vector3) -> void:
+    knock_down(vel, 2.5)
+
+
 func _has_reserve(st: Dictionary) -> bool:
     return Game.admin_inf or int(st["reserve"]) > 0
 
@@ -729,13 +767,15 @@ func _melee_world_effect(wh: Dictionary, dmg: float, snd: String) -> void:
     var pos: Vector3 = wh["position"]
     var nrm: Vector3 = wh["normal"]
     var col: Object = wh["collider"]
-    Sfx.play3d(snd, pos, 1.0, randf_range(0.85, 1.1), 40.0)
     Effects.sparks(pos, nrm)
     var par: Node = null
     if col is Vehicle:
         var v: Vehicle = col
-        v.apply_damage(dmg * 2.0)
+        v.melee_hit(pos, dmg)
+        Sfx.play3d("clang", pos, 4.0, randf_range(0.85, 1.15), 50.0)
         par = v
+    else:
+        Sfx.play3d(snd, pos, 1.0, randf_range(0.85, 1.1), 40.0)
     Effects.bullet_hole(pos, nrm, par)
 
 
@@ -764,14 +804,14 @@ func _fly(delta: float) -> void:
     v += Vector3.UP * ((1.0 if Ctl.up else 0.0) - (1.0 if Ctl.down else 0.0))
     if v.length() > 1.0:
         v = v.normalized()
-    velocity = v * Game.fly_speed
+    velocity = v * Game.fly_speed()
     global_position += velocity * delta
     jump_req = false
 
 
 func set_noclip(on: bool) -> void:
     if on and in_vehicle != null:
-        Game.admin_noclip = false
+        Game.noclip_on = false
         return
     shape_node.disabled = on
     collision_layer = 0 if on else Const.L_CHAR

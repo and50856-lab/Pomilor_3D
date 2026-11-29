@@ -12,7 +12,7 @@ func _process(delta: float) -> void:
     _t -= delta
     if _t > 0.0:
         return
-    _t = 0.5
+    _t = 0.25
     var pl: Node3D = Game.player as Node3D
     if pl == null:
         return
@@ -28,7 +28,7 @@ func _process(delta: float) -> void:
             continue
         if dd < 200.0:
             near += 1
-    var need: int = mini(target - near, 3)
+    var need: int = mini(target - near, 5)
     for i in maxi(need, 0):
         spawn_one(true)
 
@@ -41,7 +41,7 @@ func spawn_one(away: bool) -> bool:
     var cam: Camera3D = null
     if pl != null:
         cam = pl.get_viewport().get_camera_3d()
-    var dmin: float = 45.0 if away else 12.0
+    var dmin: float = 18.0 if away else 12.0
     for attempt in 40:
         var a: int = randi() % net.pts.size()
         var adj: Array = net.adj[a]
@@ -56,7 +56,7 @@ func spawn_one(away: bool) -> bool:
             var dist: float = Vector2(p.x - pl.global_position.x, p.z - pl.global_position.z).length()
             if dist < dmin or dist > 170.0:
                 continue
-            if away and dist < 110.0 and cam != null and cam.is_position_in_frustum(p + Vector3(0, 1, 0)):
+            if away and dist < 45.0 and cam != null and cam.is_position_in_frustum(p + Vector3(0, 1, 0)):
                 continue
         var npc: NPC = NPC.create()
         Game.world.add_child(npc)

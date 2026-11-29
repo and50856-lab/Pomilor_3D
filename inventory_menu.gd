@@ -99,7 +99,6 @@ func _hint(text: String) -> Label:
 
 
 func _build_weapons() -> void:
-    _content.add_child(_hint("Нажми на оружие, чтобы взять его. Переключать оружие в игре — кнопкой с иконкой сверху (круговое меню)."))
     var row := HBoxContainer.new()
     row.alignment = BoxContainer.ALIGNMENT_CENTER
     row.add_theme_constant_override("separation", 14)
@@ -132,7 +131,6 @@ func _on_weapon(card: Card) -> void:
 
 
 func _build_cars() -> void:
-    _content.add_child(_hint("Нажми на машину — она появится рядом с тобой, на земле."))
     var row := HBoxContainer.new()
     row.alignment = BoxContainer.ALIGNMENT_CENTER
     row.add_theme_constant_override("separation", 18)
@@ -164,33 +162,29 @@ func _admin_row(title: String, value: bool, cb: Callable) -> void:
 
 
 func _build_admin() -> void:
-    var t: Label = UI.label("АДМИН ПАНЕЛЬ", 30, UI.ACCENT)
-    t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-    _content.add_child(t)
     _admin_row("Бессмертие", Game.admin_god, _on_god)
-    _admin_row("Noclip (полёт сквозь всё)", Game.admin_noclip, _on_noclip)
-    _admin_row("Бесконечные патроны", Game.admin_inf, _on_inf)
-    _admin_row("Без перезарядки", Game.admin_noreload, _on_noreload)
+    _admin_row("Noclip", Game.admin_noclip, _on_noclip)
     var box := VBoxContainer.new()
     box.alignment = BoxContainer.ALIGNMENT_CENTER
-    box.add_theme_constant_override("separation", 4)
-    _fly_label = UI.label("", 22, UI.ACCENT)
+    box.add_theme_constant_override("separation", 2)
+    _fly_label = UI.label("", 24, UI.ACCENT)
     _fly_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
     box.add_child(_fly_label)
     var sl := HSlider.new()
-    sl.min_value = 3.6
-    sl.max_value = 66.0
-    sl.step = 0.1
-    sl.value = Game.fly_speed
+    sl.min_value = 1
+    sl.max_value = 20
+    sl.step = 1
+    sl.tick_count = 20
+    sl.ticks_on_borders = true
+    sl.value = Game.fly_mult
     sl.custom_minimum_size = Vector2(620, 36)
     sl.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
     sl.value_changed.connect(_on_fly)
     box.add_child(sl)
-    var cap: Label = UI.label("скорость полёта: от шага до 10× бега", 15, Color(1, 1, 1, 0.5))
-    cap.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-    box.add_child(cap)
     _content.add_child(box)
-    _on_fly(Game.fly_speed)
+    _on_fly(float(Game.fly_mult))
+    _admin_row("Бесконечные патроны", Game.admin_inf, _on_inf)
+    _admin_row("Без перезарядки", Game.admin_noreload, _on_noreload)
 
 
 func _on_god(on: bool) -> void:
@@ -201,8 +195,10 @@ func _on_god(on: bool) -> void:
 
 func _on_noclip(on: bool) -> void:
     Game.admin_noclip = on
-    if Game.player != null:
-        Game.player.call("set_noclip", on)
+    if not on and Game.noclip_on:
+        Game.noclip_on = false
+        if Game.player != null:
+            Game.player.call("set_noclip", false)
 
 
 func _on_inf(on: bool) -> void:
@@ -214,13 +210,12 @@ func _on_noreload(on: bool) -> void:
 
 
 func _on_fly(v: float) -> void:
-    Game.fly_speed = v
+    Game.fly_mult = int(v)
     if _fly_label != null:
-        _fly_label.text = "%.1f м/с  (%d км/ч)" % [v, int(v * 3.6)]
+        _fly_label.text = "%d   (%.0f м/с)" % [int(v), Game.fly_speed()]
 
 
 func _build_npc() -> void:
-    _content.add_child(_hint("Нажми на человека: он появится перед тобой и пойдёт по своим делам."))
     var row := HBoxContainer.new()
     row.alignment = BoxContainer.ALIGNMENT_CENTER
     row.add_theme_constant_override("separation", 18)
@@ -229,7 +224,7 @@ func _build_npc() -> void:
     card.kind = "npc"
     card.item_id = "ordinary"
     card.title = "Ordinary NPC"
-    card.sub = "Обычный прохожий"
+    card.sub = ""
     card.custom_minimum_size = Vector2(280, 270)
     card.pressed.connect(_on_npc.bind("ordinary"))
     row.add_child(card)

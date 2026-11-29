@@ -4,6 +4,14 @@ extends Node3D
 # Позже можно заменить модель на свою (из Blender), сохранив те же методы управления.
 
 const HIP_Y: float = 0.92
+# Хват оружия: позиция «оружие у груди» (low), у глаза (ads), позиция левой руки в системе оружия, наклон.
+const HOLD: Dictionary = {
+    "deagle": {"low": Vector3(0.10, 0.30, -0.30), "ads": Vector3(0.0, 0.63, -0.40), "left": Vector3(-0.025, -0.07, -0.02), "pitch": -0.12, "two": true},
+    "ak47": {"low": Vector3(0.13, 0.34, -0.22), "ads": Vector3(0.0, 0.62, -0.32), "left": Vector3(0.0, -0.035, -0.34), "pitch": -0.10, "two": true},
+    "mossberg": {"low": Vector3(0.13, 0.34, -0.22), "ads": Vector3(0.0, 0.62, -0.32), "left": Vector3(0.0, -0.03, -0.30), "pitch": -0.10, "two": true},
+    "rpg": {"low": Vector3(0.20, 0.48, -0.02), "ads": Vector3(0.10, 0.62, -0.12), "left": Vector3(0.0, 0.0, -0.46), "pitch": 0.0, "two": true},
+    "bat": {"low": Vector3(0.27, -0.03, -0.12), "ads": Vector3(0.27, -0.03, -0.12), "left": Vector3.ZERO, "pitch": -1.0, "two": false},
+}
 
 var skin: Color = Color(0.85, 0.65, 0.5)
 var shirt: Color = Color(0.2, 0.3, 0.6)
@@ -30,6 +38,9 @@ var meshes: Array = []
 var active: bool = true
 var lod_mi: MeshInstance3D = null
 var walk_sign: float = 1.0
+var kick: float = 0.0
+var ads_t: float = 0.0
+var weapon_mount: Node3D = null
 var _lod_t: float = 0.0
 
 # входы анимации (выставляет владелец)
@@ -61,6 +72,8 @@ func build() -> void:
     add_child(hips)
     torso = Node3D.new()
     hips.add_child(torso)
+    weapon_mount = Node3D.new()
+    torso.add_child(weapon_mount)
     _box(torso, Vector3(0.40, 0.58, 0.22), Vector3(0, 0.30, 0), shirt)
     _box(torso, Vector3(0.36, 0.14, 0.21), Vector3(0, 0.0, 0), pants)
     head = Node3D.new()
@@ -244,8 +257,8 @@ func set_weapon(id: String) -> void:
     var d: Dictionary = WeaponDefs.get_def(id)
     aim = int(d.get("hold", 0))
     weapon_node = WeaponModel.build(id)
-    weapon_node.rotation = Vector3(-PI * 0.5, 0.0, 0.0)
-    hand_r.add_child(weapon_node)
+    weapon_node.rotation = Vector3.ZERO
+    weapon_mount.add_child(weapon_node)
 
 
 func weapon_muzzle() -> Node3D:
@@ -312,14 +325,71 @@ func go_limp() -> void:
 
 
 # Вид от первого лица: голову и руки прячем (руки рисует viewmodel), туловище и ноги видны, если смотреть вниз.
-func set_fp_mode(on: bool, show_body: bool = false) -> void:
+func set_fp_mode(on: bool, _show_body: bool = true) -> void:
     head.visible = not on
-    arm_l.visible = not on
-    arm_r.visible = not on
-    var body: bool = (not on) or show_body
-    torso.visible = body
-    leg_l.visible = body
-    leg_r.visible = body
+
+
+# Двухсегментный IK руки: кисть достаёт до точки хвата, локоть смотрит вниз-наружу.
+func _ik_arm(arm: Node3D, fore: Node3D, target: Vector3, pole: Vector3) -> void:
+    var s_pos: Vector3 = arm.position
+    var l1: float = 0.30
+    var l2: float = 0.29
+    var to: Vector3 = target - s_pos
+    var dist: float = clampf(to.length(), 0.08, l1 + l2 - 0.005)
+    var dir: Vector3 = Vector3(0, -1, 0)
+    if to.length() > 0.001:
+        dir = to.normalized()
+    var a: float = (l1 * l1 - l2 * l2 + dist * dist) / (2.0 * dist)
+    var h: float = sqrt(maxf(l1 * l1 - a * a, 0.0))
+    var pp: Vector3 = pole - dir * pole.dot(dir)
+    if pp.length() < 0.001:
+        pp = Vector3(0, 0, 1) - dir * dir.z
+    pp = pp.normalized()
+    var elbow: Vector3 = s_pos + dir * a + pp * h
+    var d1: Vector3 = (elbow - s_pos).normalized()
+    arm.basis = Basis(Quaternion(Vector3.DOWN, d1))
+    var hand: Vector3 = s_pos + dir * dist
+    var d2: Vector3 = (hand - elbow).normalized()
+    var d2_local: Vector3 = arm.basis.inverse() * d2
+    fore.basis = Basis(Quaternion(Vector3.DOWN, d2_local))
+
+
+func _apply_weapon_ik(delta: float, amp: float) -> void:
+    if weapon_mount == null or weapon_id == "":
+        return
+    if hands_up or sitting or wounded == "torso" or wounded == "arm":
+        return
+    var h: Dictionary = HOLD.get(weapon_id, {})
+    if h.is_empty():
+        return
+    ads_t = move_toward(ads_t, 1.0 if ads else 0.0, delta * 7.0)
+    kick = move_toward(kick, 0.0, delta * 8.0)
+    var base: Vector3 = (h["low"] as Vector3).lerp(h["ads"] as Vector3, ads_t)
+    var pitch: float = lerpf(float(h["pitch"]), 0.0, ads_t) + pitch_aim * (0.4 + 0.6 * ads_t)
+    var pos: Vector3 = base + Vector3(0.0, sin(_cycle * 2.0) * 0.012 * amp, kick * 0.06)
+    pitch += kick * 0.10
+    var pp: float = 0.0
+    if _act_t > 0.0:
+        pp = 1.0 - _act_t / _act_dur
+        var ph: float = sin(pp * PI)
+        if _act == "swing":
+            var sw: float = smoothstep(0.0, 1.0, pp)
+            pos = Vector3(lerpf(0.30, 0.12, sw), lerpf(0.55, 0.0, sw), lerpf(0.20, -0.55, sw))
+            pitch = lerpf(1.6, -1.2, sw)
+        elif _act == "reload":
+            pos.y -= 0.12 * ph
+            pitch -= 0.4 * ph
+        elif _act == "throw":
+            pos.z -= 0.35 * ph
+            pitch += 0.3 * ph
+    var kk: float = minf(1.0, delta * 20.0)
+    weapon_mount.position = weapon_mount.position.lerp(pos, kk)
+    weapon_mount.rotation = Vector3(lerpf(weapon_mount.rotation.x, pitch, kk), 0.0, 0.0)
+    var mp: Vector3 = weapon_mount.position
+    _ik_arm(arm_r, fore_r, mp, Vector3(0.5, -1.0, 0.2))
+    if bool(h["two"]):
+        var lt: Vector3 = mp + Basis(Vector3.RIGHT, weapon_mount.rotation.x) * (h["left"] as Vector3)
+        _ik_arm(arm_l, fore_l, lt, Vector3(-0.5, -1.0, 0.2))
 
 
 func _rot(n: Node3D, x: float, y: float, z: float, k: float) -> void:
@@ -481,3 +551,4 @@ func _process(delta: float) -> void:
     _rot(fore_l, flx, 0.0, 0.0, k)
     _rot(fore_r, frx, 0.0, 0.0, k)
     _rot(head, head_x, 0.0, 0.0, k)
+    _apply_weapon_ik(delta, amp)

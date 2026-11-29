@@ -101,7 +101,7 @@ func build(cb: Callable) -> void:
     add_child(Game.skids)
     Game.holes = MarkQuads.new()
     add_child(Game.holes)
-    Game.holes.setup(int(Settings.HOLE_CAP[Settings.graphics]), Effects.hole_texture())
+    Game.holes.setup(int(Settings.HOLE_CAP[Settings.graphics]), Effects.hole_texture(), 10.0)
     Game.scorch_marks = MarkQuads.new()
     add_child(Game.scorch_marks)
     Game.scorch_marks.setup([4, 8, 16, 30, 60][Settings.graphics], Effects.soot_texture())
@@ -140,9 +140,13 @@ func build(cb: Callable) -> void:
     await _spawn_people()
     await _spawn_traffic()
     _p(0.95, "Эффекты")
-    Effects.prewarm(player.global_position + Vector3(0.0, 1.5, -3.0))
+    var pw: Array = Effects.prewarm(player.global_position + Vector3(0.0, 1.5, -3.0))
     await get_tree().process_frame
     await get_tree().process_frame
+    await get_tree().create_timer(0.5).timeout
+    for n in pw:
+        if is_instance_valid(n):
+            n.queue_free()
     _p(0.97, "Интерфейс")
     _make_ui()
     _p(1.0, "Готово")
@@ -253,6 +257,7 @@ func _make_environment() -> void:
 # ---------- земля, кварталы ----------
 
 var _cyl_shapes: Dictionary = {}
+var _shoot_body: StaticBody3D = null
 
 
 # Круглый коллайдер (столб, ствол дерева): теперь о них можно удариться.
@@ -490,7 +495,7 @@ func _make_furniture() -> void:
     pole_mesh.radial_segments = 8
     pole_mesh.rings = 1
     var dark: StandardMaterial3D = WeaponModel.mat(Color(0.08, 0.08, 0.09), 0.5, 0.6)
-    var prop_shadow: bool = Settings.shadows >= 3
+    var prop_shadow: bool = Settings.shadows >= 2
     _mm(pole_mesh, dark, poles, [], prop_shadow)
     var hm := BoxMesh.new()
     hm.size = Vector3(0.3, 1.1, 0.3)
@@ -565,6 +570,17 @@ func _make_trees() -> void:
     for tp in _tree_pts:
         var p3: Vector3 = tp
         _cyl_collider(0.22, 3.0, p3 + Vector3(0, 1.5, 0))
+        if _shoot_body == null:
+            _shoot_body = StaticBody3D.new()
+            _shoot_body.collision_layer = Const.L_SHOOT
+            _shoot_body.collision_mask = 0
+            add_child(_shoot_body)
+        var crown_cs := CollisionShape3D.new()
+        var crown_sh := SphereShape3D.new()
+        crown_sh.radius = 1.4
+        crown_cs.shape = crown_sh
+        crown_cs.position = p3 + Vector3(0, 3.7, 0)
+        _shoot_body.add_child(crown_cs)
         var sc: float = _rng.randf_range(0.85, 1.35)
         trunks.append(Transform3D(Basis.from_scale(Vector3(sc, sc, sc)), p3 + Vector3(0, 1.3 * sc, 0)))
         crowns.append(Transform3D(Basis.from_scale(Vector3(sc, sc, sc)), p3 + Vector3(0, 3.7 * sc, 0)))
@@ -575,7 +591,7 @@ func _make_trees() -> void:
     tm.height = 2.6
     tm.radial_segments = int([5, 6, 8, 10, 12][Settings.graphics])
     tm.rings = 1
-    _mm(tm, WeaponModel.mat(Color(0.3, 0.2, 0.12), 0.0, 0.9), trunks, [], Settings.shadows >= 3)
+    _mm(tm, WeaponModel.mat(Color(0.3, 0.2, 0.12), 0.0, 0.9), trunks, [], Settings.shadows >= 2)
     var cm := SphereMesh.new()
     cm.radius = 1.7
     cm.height = 3.2
@@ -584,7 +600,7 @@ func _make_trees() -> void:
     var cmat := StandardMaterial3D.new()
     cmat.vertex_color_use_as_albedo = true
     cmat.roughness = 0.9
-    _mm(cm, cmat, crowns, cols, Settings.shadows >= 3)
+    _mm(cm, cmat, crowns, cols, Settings.shadows >= 2)
 
 
 # ---------- игрок, люди, транспорт, интерфейс ----------

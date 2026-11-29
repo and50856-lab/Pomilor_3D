@@ -47,6 +47,9 @@ func _ready() -> void:
     var b2: Button = UI.button("Настройки", Vector2(360, 76), 30)
     b2.pressed.connect(_open_settings)
     _menu_box.add_child(b2)
+    var be: Button = UI.button("Редактор управления", Vector2(360, 76), 28)
+    be.pressed.connect(_open_editor)
+    _menu_box.add_child(be)
     var b3: Button = UI.button("Выход", Vector2(360, 76), 30)
     b3.pressed.connect(func() -> void: quit_pressed.emit())
     _menu_box.add_child(b3)
@@ -60,6 +63,19 @@ func _ready() -> void:
 func _on_play() -> void:
     Sfx.play2d("click", -4.0)
     play_pressed.emit()
+
+
+func _open_editor() -> void:
+    Sfx.play2d("click", -4.0)
+    _menu_box.visible = false
+    var ed := ControlEditor.new()
+    ed.closed.connect(_on_editor_closed.bind(ed))
+    add_child(ed)
+
+
+func _on_editor_closed(ed: Control) -> void:
+    ed.queue_free()
+    _menu_box.visible = true
 
 
 func _open_settings() -> void:

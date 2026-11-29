@@ -32,6 +32,13 @@ var panic_scream_cd: float = 0.0
 var aggressive: bool = false
 var punch_left: bool = false
 var _car_t: float = 0.0
+var _push: Vector3 = Vector3.ZERO
+var _push_t: float = 0.0
+var _side_t: float = 0.0
+var _side_v: Vector3 = Vector3.ZERO
+var _stuck_t: float = 0.0
+var _stuck_n: int = 0
+var _last_pos: Vector3 = Vector3.ZERO
 
 
 static func create() -> NPC:
@@ -63,7 +70,8 @@ static func create() -> NPC:
     n.add_child(rig)
     n.walk_speed = randf_range(1.2, 1.8)
     n.aggressive = randf() < 0.45
-    n.lat = randf_range(-0.9, 0.9)
+    n.lat = randf_range(-0.45, 0.45)
+    n._push_t = randf() * 0.12
     n.add_to_group("npcs")
     n.add_to_group("walkers")
     n.add_to_group("peds")
@@ -157,9 +165,8 @@ func on_vehicle_shot(_pos: Vector3) -> void:
     if state == S.DRIVER and vehicle != null:
         var v: Vehicle = vehicle
         if v.mode == Vehicle.Mode.AI_LANE or v.mode == Vehicle.Mode.AI_PHYS:
-            if randf() < 0.5:
-                v.panic()
-                return
+            v.panic()
+            return
         call_deferred("bail_out", vehicle, true)
 
 
@@ -168,10 +175,12 @@ func on_aimed_at(pl: Node3D) -> void:
     var to_pl: Vector3 = pl.global_position - global_position
     to_pl.y = 0.0
     to_pl = to_pl.normalized()
+    if pl.global_position.distance_to(global_position) > 12.0:
+        return
     if state == S.DRIVER and vehicle != null:
         var v: Vehicle = vehicle
         var vf: Vector3 = -v.global_transform.basis.z
-        if vf.dot(-to_pl) < 0.1 and vf.dot(to_pl) < 0.1:
+        if vf.dot(to_pl) < -0.15:
             return
         if randf() < 0.5:
             v.panic()
@@ -217,7 +226,7 @@ func killed_in_car(pos: Vector3) -> void:
 
 
 # Человека сбило машиной / взрывом / тяжёлым попаданием: падает как тряпичная кукла, потом встаёт.
-func knock_down(vel: Vector3, secs: float) -> void:
+func knock_down(vel: Vector3, secs: float, car: Vehicle = null) -> void:
     if state == S.DEAD or state == S.DRIVER or state == S.KNOCKED:
         return
     if not Ragdoll.can_spawn():
@@ -230,7 +239,9 @@ func knock_down(vel: Vector3, secs: float) -> void:
     collision_layer = 0
     cs.set_deferred("disabled", true)
     set_physics_process(false)
-    Ragdoll.make(rig, vel, vel * 0.5, secs, self)
+    var rg: Ragdoll = Ragdoll.make(rig, vel, vel * 0.5, secs, self)
+    if car != null and absf(car.speed_ms) < 10.0:
+        rg.attach_to(car, 1.6)
 
 
 func recovered(pos: Vector3, yaw_: float) -> void:
@@ -329,8 +340,10 @@ func take_hit(part: String, dmg: float, dir: Vector3, shooter) -> void:
         return
     var kvel: Vector3 = dir.normalized() * 3.0 + Vector3(0.0, 1.0, 0.0)
     var kd: bool = false
+    var hit_car: Vehicle = null
     if shooter != null and is_instance_valid(shooter) and shooter is Vehicle:
         var sv2: Vehicle = shooter
+        hit_car = sv2
         kvel = -sv2.global_transform.basis.z * sv2.speed_ms * 0.8 + Vector3(0.0, 3.0, 0.0)
         kd = true
     elif shooter == null or dmg * mult >= 40.0:
@@ -339,7 +352,7 @@ func take_hit(part: String, dmg: float, dir: Vector3, shooter) -> void:
     elif dmg * mult >= 22.0 and randf() < 0.3:
         kd = true
     if kd:
-        knock_down(kvel, randf_range(2.5, 4.0))
+        knock_down(kvel, randf_range(2.5, 4.0), hit_car)
         return
     var w: String = "torso"
     if part == "leg":
@@ -461,19 +474,108 @@ func _go(tgt: Vector3, spd: float, delta: float) -> void:
     to.y = 0.0
     var dist: float = to.length()
     var dir: Vector3 = to / dist if dist > 0.01 else Vector3.ZERO
-    velocity.x = move_toward(velocity.x, dir.x * spd, 14.0 * delta)
-    velocity.z = move_toward(velocity.z, dir.z * spd, 14.0 * delta)
-    if is_on_floor():
+    var sp: float = spd
+    if absf(tgt.y - global_position.y) > 3.0:
+        sp = 0.0
+    if sp > 0.0:
+        dir = _steer(dir, delta)
+    velocity.x = move_toward(velocity.x, dir.x * sp, 14.0 * delta)
+    velocity.z = move_toward(velocity.z, dir.z * sp, 14.0 * delta)
+    var pvy: float = velocity.y
+    var was_floor: bool = is_on_floor()
+    if was_floor:
         velocity.y = -0.5
     else:
         velocity.y -= 18.0 * delta
     move_and_slide()
+    if not was_floor and is_on_floor() and pvy < -9.0:
+        take_hit("torso", (absf(pvy) - 9.0) * 9.0, Vector3.UP, null)
+        return
+    _track_stuck(delta, sp)
     var hs: float = Vector2(velocity.x, velocity.z).length()
     rig.speed = hs
     rig.run_amt = clampf((hs - 3.0) / 3.0, 0.0, 1.0)
     if hs > 0.3:
         yaw = lerp_angle(yaw, atan2(-velocity.x, -velocity.z), minf(1.0, delta * 9.0))
     rig.rotation.y = yaw
+
+
+func _steer(dir: Vector3, delta: float) -> Vector3:
+    _push_t -= delta
+    if _push_t <= 0.0:
+        _push_t = 0.12
+        _push = _compute_push()
+    var d: Vector3 = dir + _push * 1.3
+    if _side_t > 0.0:
+        _side_t -= delta
+        d += _side_v * 1.2
+    if d.length() < 0.05:
+        return dir
+    return d.normalized()
+
+
+# Обход машин, игрока и других людей (чтобы не упираться и не слипаться).
+func _compute_push() -> Vector3:
+    var push: Vector3 = Vector3.ZERO
+    var me: Vector3 = global_position
+    if Game.traffic != null:
+        for c in Game.traffic.veh_cache:
+            if not is_instance_valid(c):
+                continue
+            var v: Vehicle = c as Vehicle
+            if v == null:
+                continue
+            var dd: Vector3 = v.global_position - me
+            if dd.x * dd.x + dd.z * dd.z > 36.0:
+                continue
+            var lp: Vector3 = v.global_transform.affine_inverse() * me
+            var hx: float = v.width * 0.5 + 0.5
+            var hz: float = v.half_len + 0.5
+            if absf(lp.x) < hx + 1.2 and absf(lp.z) < hz + 1.2 and absf(lp.y) < 2.5:
+                var off: Vector3 = Vector3(lp.x - clampf(lp.x, -hx, hx), 0.0, lp.z - clampf(lp.z, -hz, hz))
+                var l: float = off.length()
+                var away: Vector3 = Vector3(1.0 if lp.x >= 0.0 else -1.0, 0.0, 0.0)
+                if l > 0.001:
+                    away = off / l
+                push += v.global_transform.basis * away * clampf(1.0 - l / 1.2, 0.0, 1.0) * 2.0
+    for w in Game.walkers():
+        if not is_instance_valid(w):
+            continue
+        var n3: Node3D = w as Node3D
+        if n3 == null or n3 == self:
+            continue
+        var rel: Vector3 = me - n3.global_position
+        rel.y = 0.0
+        if rel.x * rel.x + rel.z * rel.z > 0.81:
+            continue
+        var l2: float = rel.length()
+        if l2 > 0.01:
+            push += rel / l2 * (1.0 - l2 / 0.9) * 1.2
+    push.y = 0.0
+    return push
+
+
+func _track_stuck(delta: float, sp: float) -> void:
+    _stuck_t += delta
+    if _stuck_t < 0.5:
+        return
+    _stuck_t = 0.0
+    var moved: float = Vector2(global_position.x - _last_pos.x, global_position.z - _last_pos.z).length()
+    _last_pos = global_position
+    if sp > 0.5 and moved < 0.2 and (state == S.WALK or state == S.CROSSING or state == S.FLEE or state == S.HURT):
+        _stuck_n += 1
+        if _stuck_n == 2:
+            _side_v = Vector3(randf_range(-1.0, 1.0), 0.0, randf_range(-1.0, 1.0)).normalized()
+            _side_t = 0.9
+        elif _stuck_n >= 5:
+            _stuck_n = 0
+            if state == S.WALK or state == S.CROSSING:
+                if has_target:
+                    _arrive()
+            else:
+                has_target = false
+    else:
+        _stuck_n = 0
 
 
 func _face(p: Vector3, delta: float) -> void:
@@ -560,7 +662,7 @@ func _check_cars(delta: float) -> void:
         if not is_instance_valid(c):
             continue
         var v: Vehicle = c as Vehicle
-        if v == null or absf(v.speed_ms) < 3.0:
+        if v == null or absf(v.speed_ms) < 1.0:
             continue
         var rel: Vector3 = global_position - v.global_position
         rel.y = 0.0
@@ -569,7 +671,15 @@ func _check_cars(delta: float) -> void:
             continue
         var vf: Vector3 = -v.global_transform.basis.z * signf(v.speed_ms)
         if vf.dot(rel / dist) > 0.8 and absf(rel.cross(vf).y) < 2.6:
-            _start_flee(v.global_position, 3.0)
+            if absf(v.speed_ms) < 4.0 and dist < 5.0:
+                var perp: Vector3 = Vector3(-vf.z, 0.0, vf.x)
+                var sd: float = signf(rel.dot(perp))
+                if sd == 0.0:
+                    sd = 1.0
+                _side_v = perp * sd
+                _side_t = 0.8
+            else:
+                _start_flee(v.global_position, 3.0)
             return
 
 

@@ -62,6 +62,14 @@ func _run() -> void:
     await get_tree().process_frame
     mm.queue_free()
     ld.queue_free()
+    var ed := ControlEditor.new()
+    add_child(ed)
+    await get_tree().process_frame
+    ed._select("fire")
+    ed._on_size(1.4)
+    ed._toggle_mode()
+    ed._on_save()
+    ed.queue_free()
     print("SELFTEST: меню созданы")
 
     # мир
@@ -208,11 +216,13 @@ func _run() -> void:
 
     # админ-режимы, метание, нокдаун
     Game.admin_noclip = true
+    Game.noclip_on = true
     p.set_noclip(true)
     Ctl.t_move = Vector2(0.0, -1.0)
     await _wait(0.6)
     Ctl.t_move = Vector2.ZERO
     Game.admin_noclip = false
+    Game.noclip_on = false
     p.set_noclip(false)
     Game.admin_god = true
     Game.admin_inf = true

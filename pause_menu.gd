@@ -31,6 +31,9 @@ func _ready() -> void:
     var b2: Button = UI.button("Настройки", Vector2(380, 70), 28)
     b2.pressed.connect(_on_settings)
     _box.add_child(b2)
+    var be: Button = UI.button("Редактор управления", Vector2(380, 70), 26)
+    be.pressed.connect(_on_editor)
+    _box.add_child(be)
     var b3: Button = UI.button("Выход", Vector2(380, 70), 28)
     b3.pressed.connect(func() -> void: exit_pressed.emit())
     _box.add_child(b3)
@@ -38,6 +41,18 @@ func _ready() -> void:
     _settings.visible = false
     _settings.back_pressed.connect(reset_view)
     center.add_child(_settings)
+
+
+func _on_editor() -> void:
+    _box.visible = false
+    var ed := ControlEditor.new()
+    ed.closed.connect(_on_editor_closed.bind(ed))
+    add_child(ed)
+
+
+func _on_editor_closed(ed: Control) -> void:
+    ed.queue_free()
+    _box.visible = true
 
 
 func _on_settings() -> void:

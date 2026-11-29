@@ -77,7 +77,7 @@ static func fire_gun(shooter: Node3D, origin: Vector3, dir: Vector3, wd: Diction
         var r: float = sqrt(randf()) * spread
         var d: Vector3 = (basis * Vector3(sin(r) * cos(a), sin(r) * sin(a), -cos(r))).normalized()
         var end: Vector3 = origin + d * reach
-        var q := PhysicsRayQueryParameters3D.create(origin, end, Const.L_WORLD | Const.L_VEH)
+        var q := PhysicsRayQueryParameters3D.create(origin, end, Const.L_WORLD | Const.L_VEH | Const.L_SHOOT)
         q.exclude = exclude
         var hit: Dictionary = space.intersect_ray(q)
         var world_end: Vector3 = end

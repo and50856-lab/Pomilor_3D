@@ -40,6 +40,7 @@ func _ready() -> void:
     UI.full_rect(self)
     _font = ThemeDB.fallback_font
     Game.toast.connect(_on_toast)
+    Settings.changed.connect(_on_cfg)
 
 
 func _exit_tree() -> void:
@@ -60,34 +61,13 @@ func _on_toast(text: String) -> void:
 
 # ---------- раскладка ----------
 
-func _add(id: String, c: Vector2, r: float, label: String) -> void:
-    _btns.append({"id": id, "c": c, "r": r, "label": label})
-
-
 func _build_layout() -> void:
-    _btns.clear()
-    var w: float = size.x
-    var h: float = size.y
-    _add("fire", Vector2(w - 215.0, h - 190.0), 64.0, "ОГОНЬ")
-    _add("jump", Vector2(w - 95.0, h - 120.0), 50.0, "ПРЫЖОК")
-    _add("run", Vector2(w - 215.0, h - 70.0), 38.0, "БЕГ")
-    _add("reload", Vector2(w - 335.0, h - 115.0), 34.0, "ПЕРЕЗ.")
-    _add("drop", Vector2(w - 95.0, h - 250.0), 32.0, "БРОСИТЬ")
-    _add("aim", Vector2(w - 95.0, h - 335.0), 38.0, "ПРИЦЕЛ")
-    _add("interact", Vector2(w - 340.0, h - 235.0), 46.0, "ДА")
-    _add("up", Vector2(w - 445.0, h - 120.0), 40.0, "ВВЕРХ")
-    _add("down", Vector2(w - 445.0, h - 215.0), 40.0, "ВНИЗ")
-    _add("cam", Vector2(w - 50.0, 52.0), 28.0, "ВИД")
-    _add("pause", Vector2(w - 112.0, 52.0), 28.0, "")
-    _add("items", Vector2(w - 174.0, 52.0), 28.0, "ВЕЩИ")
-    _add("wheel", Vector2(w - 248.0, 52.0), 34.0, "")
-    _add("left", Vector2(110.0, h - 95.0), 64.0, "")
-    _add("right", Vector2(280.0, h - 95.0), 64.0, "")
-    _add("gas", Vector2(w - 105.0, h - 135.0), 76.0, "ГАЗ")
-    _add("rev", Vector2(w - 250.0, h - 80.0), 52.0, "НАЗАД")
-    _add("hand", Vector2(w - 105.0, h - 290.0), 36.0, "СТОП")
-    _add("horn", Vector2(w - 250.0, h - 215.0), 34.0, "СИГНАЛ")
+    _btns = HudLayout.build(size, _car_mode)
     _last_size = size
+
+
+func _on_cfg() -> void:
+    _last_size = Vector2.ZERO
 
 
 func _drop_light() -> bool:
@@ -110,6 +90,8 @@ func _active(id: String) -> bool:
         "drop":
             return Game.equipped != ""
         "up", "down":
+            return Game.noclip_on
+        "noclip":
             return Game.admin_noclip
         "interact":
             return Game.prompt != ""
@@ -210,7 +192,7 @@ func _drag(idx: int, p: Vector2, rel: Vector2) -> void:
         return
     if _touch_btn.has(idx):
         # палец, зажавший ОГОНЬ, может крутить камеру
-        if str(_touch_btn[idx]) == "fire":
+        if str(_touch_btn[idx]) in ["fire", "drop", "aim"]:
             Ctl.look += rel
         return
     if idx == _joy_idx:
@@ -272,6 +254,10 @@ func _btn_down(id: String) -> void:
         "drop":
             _drop_held = true
             _drop_ms = Time.get_ticks_msec()
+        "noclip":
+            Game.noclip_on = not Game.noclip_on
+            if Game.player != null:
+                Game.player.call("set_noclip", Game.noclip_on)
         "up":
             Ctl.t_up = true
         "down":
@@ -520,6 +506,7 @@ func _process(delta: float) -> void:
     var car: bool = Game.player.in_vehicle != null
     if car != _car_mode:
         _car_mode = car
+        _last_size = Vector2.ZERO
         _release_all()
         close_wheel()
         close_map()
@@ -640,13 +627,14 @@ func _draw_btn(b: Dictionary) -> void:
     var id: String = b["id"]
     var c: Vector2 = b["c"]
     var r: float = b["r"]
-    var pressed: bool = _touch_btn.values().has(id) or (id == "run" and run_on) or (id == "aim" and Ctl.t_aim)
-    draw_circle(c, r, Color(1, 1, 1, 0.3) if pressed else Color(0, 0, 0, 0.35))
-    draw_arc(c, r, 0.0, TAU, 48, Color(1, 1, 1, 0.65), 2.5, true)
+    var pressed: bool = _touch_btn.values().has(id) or (id == "run" and run_on) or (id == "aim" and Ctl.t_aim) or (id == "noclip" and Game.noclip_on)
+    var al: float = float(b.get("a", 1.0))
+    draw_circle(c, r, Color(1, 1, 1, 0.3 * al) if pressed else Color(0, 0, 0, 0.35 * al))
+    draw_arc(c, r, 0.0, TAU, 48, Color(1, 1, 1, 0.65 * al), 2.5, true)
     var label: String = str(b["label"])
     if id == "interact":
         label = Game.prompt_btn
-    var col: Color = Color(1, 1, 1, 0.95)
+    var col: Color = Color(1, 1, 1, 0.95 * al)
     match id:
         "pause":
             draw_rect(Rect2(c.x - 9, c.y - 10, 6, 20), col)

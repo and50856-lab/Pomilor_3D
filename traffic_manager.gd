@@ -43,7 +43,7 @@ func _physics_process(delta: float) -> void:
         _stream()
     _spawn_t -= delta
     if _spawn_t <= 0.0:
-        _spawn_t = 0.7
+        _spawn_t = 0.3
         if _count_near() < target_count:
             spawn_one(true)
 
@@ -111,7 +111,7 @@ func spawn_one(away: bool) -> bool:
     var cam: Camera3D = null
     if pl != null:
         cam = pl.get_viewport().get_camera_3d()
-    var dmin: float = 85.0 if away else 20.0
+    var dmin: float = 55.0 if away else 20.0
     var all: Array = get_tree().get_nodes_in_group("vehicles")
     for attempt in 28:
         var ax: int = randi() % 2
@@ -128,7 +128,7 @@ func spawn_one(away: bool) -> bool:
             var dist: float = _flat(p, pl.global_position)
             if dist < dmin or dist > 210.0:
                 continue
-            if away and dist < 150.0 and cam != null and cam.is_position_in_frustum(p + Vector3(0, 1, 0)):
+            if away and dist < 75.0 and cam != null and cam.is_position_in_frustum(p + Vector3(0, 1, 0)):
                 continue
         var free: bool = true
         for c in all:

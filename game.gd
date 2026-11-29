@@ -25,7 +25,8 @@ var admin_god: bool = false
 var admin_noclip: bool = false
 var admin_inf: bool = false
 var admin_noreload: bool = false
-var fly_speed: float = 19.8
+var noclip_on: bool = false
+var fly_mult: int = 10
 
 var _walkers: Array = []
 var _walkers_t: float = 0.0
@@ -51,7 +52,8 @@ func reset() -> void:
     admin_noclip = false
     admin_inf = false
     admin_noreload = false
-    fly_speed = 19.8
+    noclip_on = false
+    fly_mult = 10
     _walkers = []
     set_slowmo(false)
     if is_inside_tree():
@@ -116,6 +118,10 @@ func remove_weapon(id: String) -> Dictionary:
         equipped_changed.emit()
     weapons_changed.emit()
     return data
+
+
+func fly_speed() -> float:
+    return lerpf(3.6, 132.0, float(fly_mult - 1) / 19.0)
 
 
 func say(text: String) -> void:
