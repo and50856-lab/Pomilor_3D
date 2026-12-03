@@ -88,6 +88,21 @@ func nearest(p: Vector3) -> int:
     return best
 
 
+func nearest_list(p: Vector3, k: int) -> Array:
+    var best: Array = []
+    for i in pts.size():
+        var d: float = (pts[i] as Vector3).distance_squared_to(p)
+        if best.size() < k or d < float((best[best.size() - 1] as Array)[0]):
+            best.append([d, i])
+            best.sort_custom(func(a, b): return float(a[0]) < float(b[0]))
+            if best.size() > k:
+                best.pop_back()
+    var out: Array = []
+    for e in best:
+        out.append(int((e as Array)[1]))
+    return out
+
+
 func edge_cross(a: int, b: int) -> int:
     var key: String = _key(a, b)
     if cross_axis.has(key):

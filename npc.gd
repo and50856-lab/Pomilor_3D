@@ -39,6 +39,10 @@ var _side_v: Vector3 = Vector3.ZERO
 var _stuck_t: float = 0.0
 var _stuck_n: int = 0
 var _last_pos: Vector3 = Vector3.ZERO
+var _last_part: String = "torso"
+var on_roof: bool = false
+var _roof_dir: Vector3 = Vector3.ZERO
+var _roof_t: float = 0.0
 
 
 static func create() -> NPC:
@@ -142,7 +146,7 @@ func eject(pos: Vector3, yaw_: float = 0.0) -> void:
     state = S.WALK
     has_target = false
     net = Game.ped_net
-    cur = net.nearest(pos)
+    cur = _near_node(pos)
     prev = -1
     nxt = -1
 
@@ -239,7 +243,7 @@ func knock_down(vel: Vector3, secs: float, car: Vehicle = null) -> void:
     collision_layer = 0
     cs.set_deferred("disabled", true)
     set_physics_process(false)
-    var rg: Ragdoll = Ragdoll.make(rig, vel, vel * 0.5, secs, self)
+    var rg: Ragdoll = Ragdoll.make(rig, vel, vel * 0.5, secs, self, _last_part)
     if car != null and absf(car.speed_ms) < 10.0:
         rg.attach_to(car, 1.6)
 
@@ -256,7 +260,7 @@ func recovered(pos: Vector3, yaw_: float) -> void:
     rig.wounded = "leg" if randf() < 0.5 else "torso"
     wound_t = 25.0
     net = Game.ped_net
-    cur = net.nearest(pos)
+    cur = _near_node(pos)
     prev = -1
     nxt = -1
     has_target = false
@@ -268,8 +272,9 @@ func recovered(pos: Vector3, yaw_: float) -> void:
 
 func place_at(pos: Vector3) -> void:
     net = Game.ped_net
+    on_roof = pos.y > Const.CURB + 3.0
     global_position = pos
-    cur = net.nearest(pos)
+    cur = _near_node(pos)
     prev = -1
     nxt = -1
     has_target = false
@@ -301,6 +306,7 @@ func carjacked(v: Vehicle, from_pos: Vector3) -> void:
 func take_hit(part: String, dmg: float, dir: Vector3, shooter) -> void:
     if state == S.DEAD:
         return
+    _last_part = part
     if state == S.DRIVER:
         call_deferred("_driver_hit", part, dmg, dir, shooter)
         return
@@ -367,7 +373,7 @@ func take_hit(part: String, dmg: float, dir: Vector3, shooter) -> void:
     queue.clear()
     reset_after_queue = false
     if net != null:
-        cur = net.nearest(global_position)
+        cur = _near_node(global_position)
         prev = -1
     panic_scream_cd = 0.0
 
@@ -398,7 +404,7 @@ func die(dir: Vector3, vel: Vector3 = Vector3.ZERO) -> void:
     if v.length() < 0.1:
         v = dir.normalized() * 2.0
     if Ragdoll.can_spawn():
-        Ragdoll.make(rig, v, v * 0.5, -1.0, null)
+        Ragdoll.make(rig, v, v * 0.5, -1.0, null, _last_part)
     else:
         Corpse.make(self, rig, v)
     queue_free()
@@ -434,7 +440,7 @@ func _start_flee(from: Vector3, t: float) -> void:
     queue.clear()
     reset_after_queue = false
     if net != null:
-        cur = net.nearest(global_position)
+        cur = _near_node(global_position)
         prev = -1
     if panic_scream_cd <= 0.0 and randf() < 0.6:
         Sfx.play3d("scream", global_position, -2.0, randf_range(0.8, 1.3), 55.0)
@@ -450,6 +456,11 @@ func _physics_process(delta: float) -> void:
         wound_t -= delta
         if wound_t <= 0.0:
             rig.wounded = ""
+    if on_roof and global_position.y < Const.CURB + 2.0:
+        on_roof = false
+    if on_roof and (state == S.WALK or state == S.WAIT or state == S.CROSSING or state == S.FLEE or state == S.HURT):
+        _roof_move(delta)
+        return
     match state:
         S.WALK, S.CROSSING:
             _walk(delta)
@@ -500,11 +511,22 @@ func _go(tgt: Vector3, spd: float, delta: float) -> void:
     rig.rotation.y = yaw
 
 
+func _near_node(p: Vector3) -> int:
+    var list: Array = net.nearest_list(p, 6)
+    var space: PhysicsDirectSpaceState3D = get_world_3d().direct_space_state
+    for idx in list:
+        var np: Vector3 = net.pts[int(idx)]
+        var q := PhysicsRayQueryParameters3D.create(p + Vector3(0, 1.0, 0), np + Vector3(0, 1.0, 0), Const.L_WORLD)
+        if space.intersect_ray(q).is_empty():
+            return int(idx)
+    return int(list[0])
+
+
 func _steer(dir: Vector3, delta: float) -> Vector3:
     _push_t -= delta
     if _push_t <= 0.0:
         _push_t = 0.12
-        _push = _compute_push()
+        _push = _compute_push(dir)
     var d: Vector3 = dir + _push * 1.3
     if _side_t > 0.0:
         _side_t -= delta
@@ -515,7 +537,7 @@ func _steer(dir: Vector3, delta: float) -> Vector3:
 
 
 # Обход машин, игрока и других людей (чтобы не упираться и не слипаться).
-func _compute_push() -> Vector3:
+func _compute_push(dir: Vector3) -> Vector3:
     var push: Vector3 = Vector3.ZERO
     var me: Vector3 = global_position
     if Game.traffic != null:
@@ -551,6 +573,19 @@ func _compute_push() -> Vector3:
         var l2: float = rel.length()
         if l2 > 0.01:
             push += rel / l2 * (1.0 - l2 / 0.9) * 1.2
+    if dir.length() > 0.1:
+        var o: Vector3 = me + Vector3(0, 0.9, 0)
+        var q := PhysicsRayQueryParameters3D.create(o, o + dir * 1.4, Const.L_WORLD)
+        var h: Dictionary = get_world_3d().direct_space_state.intersect_ray(q)
+        if not h.is_empty():
+            var nrm: Vector3 = h["normal"]
+            nrm.y = 0.0
+            if nrm.length() > 0.01:
+                nrm = nrm.normalized()
+                var tang: Vector3 = Vector3(-nrm.z, 0.0, nrm.x)
+                if tang.dot(dir) < 0.0:
+                    tang = -tang
+                push += tang * 1.6 + nrm * 0.8
     push.y = 0.0
     return push
 
@@ -567,8 +602,15 @@ func _track_stuck(delta: float, sp: float) -> void:
         if _stuck_n == 2:
             _side_v = Vector3(randf_range(-1.0, 1.0), 0.0, randf_range(-1.0, 1.0)).normalized()
             _side_t = 0.9
-        elif _stuck_n >= 5:
+        elif _stuck_n >= 9:
             _stuck_n = 0
+            var ni: int = _near_node(global_position)
+            global_position = (net.pts[ni] as Vector3) + Vector3(0, 0.1, 0)
+            has_target = false
+            cur = ni
+            prev = -1
+            nxt = -1
+        elif _stuck_n >= 5:
             if state == S.WALK or state == S.CROSSING:
                 if has_target:
                     _arrive()
@@ -599,7 +641,7 @@ func _choose_next() -> void:
     if cand.is_empty():
         cand = opts.duplicate()
     if cand.is_empty():
-        cur = net.nearest(global_position)
+        cur = _near_node(global_position)
         return
     nxt = cand[randi() % cand.size()]
     _prepare_edge()
@@ -644,13 +686,57 @@ func _arrive() -> void:
         return
     if reset_after_queue:
         reset_after_queue = false
-        cur = net.nearest(global_position)
+        cur = _near_node(global_position)
         prev = -1
         _choose_next()
         return
     prev = cur
     cur = nxt
     _choose_next()
+
+
+func _roof_ok(p: Vector3) -> bool:
+    var q := PhysicsRayQueryParameters3D.create(p + Vector3(0, 0.6, 0), p + Vector3(0, -1.4, 0), Const.L_WORLD)
+    return not get_world_3d().direct_space_state.intersect_ray(q).is_empty()
+
+
+# На крыше: бродит, а если напугали — бегает по крыше (но не прыгает вниз и не падает с края).
+func _roof_move(delta: float) -> void:
+    var fleeing: bool = state == S.FLEE or state == S.HURT
+    _roof_t -= delta
+    if fleeing:
+        state_t -= delta
+        if state_t <= 0.0:
+            state = S.WALK
+        var away: Vector3 = global_position - threat
+        away.y = 0.0
+        if away.length() > 0.1:
+            _roof_dir = away.normalized()
+    elif _roof_t <= 0.0:
+        _roof_t = randf_range(2.0, 5.0)
+        if randf() < 0.4:
+            _roof_dir = Vector3.ZERO
+        else:
+            _roof_dir = Vector3(randf_range(-1.0, 1.0), 0.0, randf_range(-1.0, 1.0)).normalized()
+    var dir: Vector3 = _roof_dir
+    if dir.length() > 0.1:
+        var ok: bool = false
+        for k in 7:
+            if _roof_ok(global_position + dir * 0.9):
+                ok = true
+                break
+            dir = dir.rotated(Vector3.UP, 0.9)
+        if not ok:
+            dir = Vector3.ZERO
+    var sp: float = walk_speed
+    if state == S.FLEE:
+        sp = 5.3
+    elif state == S.HURT:
+        sp = 1.1
+    if dir.length() < 0.1:
+        sp = 0.0
+    var tgt: Vector3 = global_position + dir * 3.0
+    _go(tgt, sp, delta)
 
 
 func _check_cars(delta: float) -> void:
@@ -714,7 +800,7 @@ func _flee(delta: float, spd: float, hurt: bool) -> void:
         state = S.WALK
         speed_mul = 0.65 if hurt else 1.0
         has_target = false
-        cur = net.nearest(global_position)
+        cur = _near_node(global_position)
         prev = -1
         nxt = -1
         return
@@ -774,7 +860,7 @@ func _fight(delta: float) -> void:
 func _calm() -> void:
     state = S.WALK
     has_target = false
-    cur = net.nearest(global_position)
+    cur = _near_node(global_position)
     prev = -1
     nxt = -1
 

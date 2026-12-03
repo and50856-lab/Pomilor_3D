@@ -242,7 +242,8 @@ func _update_rig(delta: float, hs: float) -> void:
     var vflat: Vector3 = Vector3(velocity.x, 0.0, velocity.z)
     rig.walk_sign = 1.0 if (hs < 0.5 or vflat.dot(fwd_v) >= 0.0) else -1.0
     rig.position = Vector3.ZERO
-    rig.set_fp_mode(not third)
+    rig.fp_view = not third
+    rig.set_fp_mode(not third, (not third) and cam_pitch < -0.6)
     rig.speed = hs
     rig.run_amt = 1.0 if (Ctl.run and hs > 4.5) else 0.0
     rig.pitch_aim = cam_pitch * 0.7
@@ -518,6 +519,20 @@ func get_pulled_out(npc) -> void:
     Game.say("Вас выдернули из машины!")
 
 
+func _spot_free(c: Vector3, nw: float, nh: float) -> bool:
+    for n in get_tree().get_nodes_in_group("vehicles"):
+        var v: Vehicle = n as Vehicle
+        if v == null:
+            continue
+        var d: Vector2 = Vector2(v.global_position.x - c.x, v.global_position.z - c.z)
+        if d.length() < (v.half_len + nh) * 0.7:
+            return false
+        var lp: Vector3 = v.global_transform.affine_inverse() * Vector3(c.x, v.global_position.y, c.z)
+        if absf(lp.x) < v.width * 0.5 + nw * 0.5 + 0.4 and absf(lp.z) < v.half_len + nh + 0.4:
+            return false
+    return true
+
+
 func spawn_vehicle(id: String) -> void:
     var fwd: Vector3 = Vector3(-sin(cam_yaw), 0.0, -cos(cam_yaw))
     var origin: Vector3 = global_position + Vector3(0, 1.0, 0)
@@ -530,6 +545,20 @@ func spawn_vehicle(id: String) -> void:
         p = hp_ - fwd * 2.6
         if p.distance_to(global_position) < 2.2:
             p = global_position + fwd * 2.2
+    var def0: Dictionary = VehicleDefs.get_def(id)
+    var nw: float = float(def0["width"])
+    var nh: float = float(def0["length"]) * 0.5
+    var rgt: Vector3 = Vector3(cos(cam_yaw), 0.0, -sin(cam_yaw))
+    var chosen: bool = false
+    for f in [0.0, 3.5, 7.0, 10.5]:
+        for l in [0.0, 1.0, -1.0, 2.0, -2.0]:
+            var cp: Vector3 = p + fwd * float(f) + rgt * (nw + 0.7) * float(l)
+            if _spot_free(cp, nw, nh):
+                p = cp
+                chosen = true
+                break
+        if chosen:
+            break
     var gq := PhysicsRayQueryParameters3D.create(p + Vector3(0, 3.0, 0), p - Vector3(0, 6.0, 0), Const.L_WORLD)
     var gh: Dictionary = space.intersect_ray(gq)
     var gy: float = global_position.y
@@ -752,6 +781,18 @@ func recovered(pos: Vector3, yaw_: float) -> void:
     velocity = Vector3.ZERO
     busy_t = 0.3
     _apply_view_mode()
+
+
+# Авария на скорости: игрока выбрасывает через лобовое стекло.
+func crash_eject(vel: Vector3) -> void:
+    if in_vehicle == null:
+        return
+    var v: Vehicle = in_vehicle
+    var fwd: Vector3 = -v.global_transform.basis.z
+    _leave_vehicle_to(v.global_position + Vector3(0, 1.4, 0) + fwd * (v.half_len * 0.6))
+    busy_t = 0.5
+    take_damage(clampf(vel.length() * 2.2, 20.0, 90.0), Vector3.ZERO)
+    knock_down(vel * 0.9 + Vector3(0, 2.0, 0), 3.5)
 
 
 func hit_by_vehicle(vel: Vector3) -> void:

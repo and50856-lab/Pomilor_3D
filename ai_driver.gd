@@ -39,6 +39,7 @@ var flip_t: float = 0.0
 var hit_cd: float = 0.0
 var honk_n: int = 0
 var lost_t: float = 0.0
+var scan_obs_speed: float = 99.0
 
 
 func init_on_edge(v: Vehicle, a_j: int, a_k: int, ax: int, dir_: int, frac: float) -> void:
@@ -178,6 +179,7 @@ func _scan(phys: bool) -> Vector3:
     var best: float = 1000.0
     var kind: float = 0.0
     var side: float = 0.0
+    scan_obs_speed = 99.0
     var ped_w: float = veh.width * 0.5 + 0.95
     for w in Game.walkers():
         if not is_instance_valid(w):
@@ -214,6 +216,7 @@ func _scan(phys: bool) -> Vector3:
                     best = gap2
                     kind = 2.0
                     side = l2
+                    scan_obs_speed = absf(cv.speed_ms)
     if phys:
         var o3: Vector3 = veh.global_position + Vector3(0, 0.7, 0)
         var q := PhysicsRayQueryParameters3D.create(o3, o3 + fwd * (8.0 + maxf(speed, 0.0) * 0.5), Const.L_WORLD)
@@ -336,7 +339,7 @@ func update(dt: float) -> void:
     var obs: Vector3 = _scan(phys)
     var light_room: bool = room < 1000.0
     if obs.x < 1000.0:
-        room = minf(room, obs.x - (2.0 if panic else 3.0))
+        room = minf(room, obs.x - (2.0 if (panic or maneuver == 2) else 3.0))
     var cr: float = 29.0 if panic else cruise
     var allow: float = cr
     if room < 1000.0:
@@ -359,7 +362,7 @@ func update(dt: float) -> void:
                 honk_n += 1
         elif obs.y == 2.0:
             blocked_t += dt
-            if blocked_t > 3.0 and honk_cd <= 0.0 and honk_n < 3:
+            if blocked_t > 1.0 and honk_cd <= 0.0 and honk_n < 1:
                 veh.honk()
                 honk_cd = 3.0
                 honk_n += 1
@@ -380,6 +383,12 @@ func update(dt: float) -> void:
         if absf(speed) > 2.0:
             honk_n = 0
         blocked_t = maxf(0.0, blocked_t - dt)
+    # Впереди стоит машина (перегородили дорогу): объезжаем сразу, без ожидания
+    if phys and maneuver == 0 and not light_room and obs.y == 2.0 and obs.x < 15.0 and scan_obs_speed < 1.0 and speed < 7.0:
+        avoid_target = _pick_side(obs)
+        maneuver = 2
+        man_t = 7.0
+        calm_t = 0.0
     if maneuver == 1:
         man_t -= dt
         if man_t <= 0.0 or not _rear_clear():

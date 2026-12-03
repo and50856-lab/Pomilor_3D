@@ -13,6 +13,7 @@ var pos_rest: Dictionary = {}
 var t: float = 0.0
 var getup_t: float = -1.0
 var life: float = 25.0
+var brace: bool = false
 var _hold: PinJoint3D = null
 var _hold_t: float = 0.0
 var _hold_car: Vehicle = null
@@ -23,7 +24,7 @@ static func can_spawn() -> bool:
     return count < int(Settings.RAGDOLL_CAP[Settings.graphics])
 
 
-static func make(rig_: Humanoid, vel: Vector3, push: Vector3, getup_after: float, npc_ref) -> Ragdoll:
+static func make(rig_: Humanoid, vel: Vector3, push: Vector3, getup_after: float, npc_ref, part: String = "torso") -> Ragdoll:
     var r := Ragdoll.new()
     Game.world.add_child(r)
     var gt: Transform3D = rig_.global_transform
@@ -43,10 +44,10 @@ static func make(rig_: Humanoid, vel: Vector3, push: Vector3, getup_after: float
         [rig_.hips, Vector3(0, 0.0, 0), "box", Vector3(0.32, 0.2, 0.2), 12.0, -1],
         [rig_.torso, Vector3(0, 0.30, 0), "box", Vector3(0.38, 0.56, 0.22), 26.0, 0],
         [rig_.head, Vector3(0, 0.12, 0), "sphere", Vector3(0.12, 0, 0), 5.0, 1],
-        [rig_.arm_l, Vector3(0, -0.15, 0), "cap", Vector3(0.055, 0.32, 0), 2.5, 1],
-        [rig_.fore_l, Vector3(0, -0.14, 0), "cap", Vector3(0.048, 0.30, 0), 1.8, 3],
-        [rig_.arm_r, Vector3(0, -0.15, 0), "cap", Vector3(0.055, 0.32, 0), 2.5, 1],
-        [rig_.fore_r, Vector3(0, -0.14, 0), "cap", Vector3(0.048, 0.30, 0), 1.8, 5],
+        [rig_.arm_l, Vector3(0, -0.165, 0), "cap", Vector3(0.055, 0.35, 0), 2.5, 1],
+        [rig_.fore_l, Vector3(0, -0.155, 0), "cap", Vector3(0.048, 0.33, 0), 1.8, 3],
+        [rig_.arm_r, Vector3(0, -0.165, 0), "cap", Vector3(0.055, 0.35, 0), 2.5, 1],
+        [rig_.fore_r, Vector3(0, -0.155, 0), "cap", Vector3(0.048, 0.33, 0), 1.8, 5],
         [rig_.leg_l, Vector3(0, -0.22, 0), "cap", Vector3(0.08, 0.46, 0), 8.0, 0],
         [rig_.shin_l, Vector3(0, -0.22, 0), "cap", Vector3(0.065, 0.46, 0), 5.0, 7],
         [rig_.leg_r, Vector3(0, -0.22, 0), "cap", Vector3(0.08, 0.46, 0), 8.0, 0],
@@ -93,8 +94,10 @@ static func make(rig_: Humanoid, vel: Vector3, push: Vector3, getup_after: float
         j.global_position = (pp["pv"] as Node3D).global_position
         j.node_a = j.get_path_to(r.parts[pi_]["rb"])
         j.node_b = j.get_path_to(pp["rb"])
+    r.brace = getup_after > 0.0
     if push.length() > 0.1:
-        ((r.parts[1] as Dictionary)["rb"] as RigidBody3D).apply_central_impulse(push)
+        var pidx: int = {"head": 2, "arm": 3, "leg": 7}.get(part, 1)
+        ((r.parts[pidx] as Dictionary)["rb"] as RigidBody3D).apply_central_impulse(push)
     count += 1
     return r
 
@@ -132,6 +135,14 @@ func _physics_process(delta: float) -> void:
         if pl != null and getup_t <= 0.0 and (parts[0]["rb"] as RigidBody3D).global_position.distance_to(pl.global_position) > 60.0:
             queue_free()
             return
+    if brace and t > 0.15 and t < getup_t - 0.5:
+        # «инстинкт»: руки тянутся к земле, тело гасит вращение, голова стабилизируется
+        for ai in [4, 6]:
+            ((parts[ai] as Dictionary)["rb"] as RigidBody3D).apply_central_force(Vector3.DOWN * 70.0)
+        var tr: RigidBody3D = parts[1]["rb"]
+        tr.apply_torque(-tr.angular_velocity * 6.0)
+        var hd: RigidBody3D = parts[2]["rb"]
+        hd.apply_torque(-hd.angular_velocity * 1.5)
     for pp in parts:
         var rb: RigidBody3D = pp["rb"]
         var pv: Node3D = pp["pv"]

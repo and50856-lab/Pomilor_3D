@@ -6,11 +6,11 @@ extends Node3D
 const HIP_Y: float = 0.92
 # Хват оружия: позиция «оружие у груди» (low), у глаза (ads), позиция левой руки в системе оружия, наклон.
 const HOLD: Dictionary = {
-    "deagle": {"low": Vector3(0.10, 0.30, -0.30), "ads": Vector3(0.0, 0.63, -0.40), "left": Vector3(-0.025, -0.07, -0.02), "pitch": -0.12, "two": true},
-    "ak47": {"low": Vector3(0.13, 0.34, -0.22), "ads": Vector3(0.0, 0.62, -0.32), "left": Vector3(0.0, -0.035, -0.34), "pitch": -0.10, "two": true},
-    "mossberg": {"low": Vector3(0.13, 0.34, -0.22), "ads": Vector3(0.0, 0.62, -0.32), "left": Vector3(0.0, -0.03, -0.30), "pitch": -0.10, "two": true},
-    "rpg": {"low": Vector3(0.20, 0.48, -0.02), "ads": Vector3(0.10, 0.62, -0.12), "left": Vector3(0.0, 0.0, -0.46), "pitch": 0.0, "two": true},
-    "bat": {"low": Vector3(0.27, -0.03, -0.12), "ads": Vector3(0.27, -0.03, -0.12), "left": Vector3.ZERO, "pitch": -1.0, "two": false},
+    "deagle": {"low": Vector3(0.14, 0.22, -0.20), "ads": Vector3(0.0, 0.60, -0.30), "left": Vector3(-0.025, -0.07, -0.02), "pitch": -0.10, "fp": Vector3(0.18, 0.45, -0.44), "fp_pitch": 0.0, "two": true},
+    "ak47": {"low": Vector3(0.24, 0.48, -0.20), "ads": Vector3(0.0, 0.62, -0.30), "left": Vector3(0.0, -0.035, -0.22), "pitch": -0.10, "fp": Vector3(0.18, 0.63, -0.20), "fp_pitch": 0.0, "two": true},
+    "mossberg": {"low": Vector3(0.24, 0.48, -0.20), "ads": Vector3(0.0, 0.62, -0.30), "left": Vector3(0.0, -0.03, -0.22), "pitch": -0.10, "fp": Vector3(0.18, 0.63, -0.20), "fp_pitch": 0.0, "two": true},
+    "rpg": {"low": Vector3(0.24, 0.48, -0.20), "ads": Vector3(0.16, 0.70, -0.16), "left": Vector3(0.0, 0.0, -0.30), "pitch": 0.0, "yaw_low": 0.3, "yaw_ads": 0.1, "fp": Vector3(0.10, 0.66, -0.20), "fp_pitch": 0.0, "two": true},
+    "bat": {"low": Vector3(0.27, -0.03, -0.12), "ads": Vector3(0.27, -0.03, -0.12), "left": Vector3.ZERO, "pitch": -1.0, "fp": Vector3(0.18, 0.36, -0.56), "fp_pitch": 0.35, "two": false},
 }
 
 var skin: Color = Color(0.85, 0.65, 0.5)
@@ -41,6 +41,8 @@ var walk_sign: float = 1.0
 var kick: float = 0.0
 var ads_t: float = 0.0
 var weapon_mount: Node3D = null
+var torso_meshes: Array = []
+var fp_view: bool = false
 var _lod_t: float = 0.0
 
 # входы анимации (выставляет владелец)
@@ -76,6 +78,7 @@ func build() -> void:
     torso.add_child(weapon_mount)
     _box(torso, Vector3(0.40, 0.58, 0.22), Vector3(0, 0.30, 0), shirt)
     _box(torso, Vector3(0.36, 0.14, 0.21), Vector3(0, 0.0, 0), pants)
+    torso_meshes = [meshes[meshes.size() - 2], meshes[meshes.size() - 1]]
     head = Node3D.new()
     head.position = Vector3(0, 0.68, 0)
     torso.add_child(head)
@@ -221,13 +224,13 @@ func _make_arm(x: float, sleeve: Color) -> Array:
     var up := Node3D.new()
     up.position = Vector3(x, 0.52, 0)
     torso.add_child(up)
-    _capsule(up, 0.055, 0.32, Vector3(0, -0.15, 0), sleeve, _fl())
+    _capsule(up, 0.055, 0.35, Vector3(0, -0.165, 0), sleeve, _fl())
     var fore := Node3D.new()
-    fore.position = Vector3(0, -0.30, 0)
+    fore.position = Vector3(0, -0.33, 0)
     up.add_child(fore)
-    _capsule(fore, 0.048, 0.30, Vector3(0, -0.14, 0), skin, _fl())
+    _capsule(fore, 0.048, 0.33, Vector3(0, -0.155, 0), skin, _fl())
     var hand := Node3D.new()
-    hand.position = Vector3(0, -0.29, 0)
+    hand.position = Vector3(0, -0.32, 0)
     fore.add_child(hand)
     _sphere(hand, 0.05, Vector3.ZERO, skin, _fs())
     return [up, fore, hand]
@@ -325,15 +328,20 @@ func go_limp() -> void:
 
 
 # Вид от первого лица: голову и руки прячем (руки рисует viewmodel), туловище и ноги видны, если смотреть вниз.
-func set_fp_mode(on: bool, _show_body: bool = true) -> void:
+func set_fp_mode(on: bool, show_body: bool = false) -> void:
     head.visible = not on
+    var body: bool = (not on) or show_body
+    for m in torso_meshes:
+        (m as MeshInstance3D).visible = body
+    leg_l.visible = body
+    leg_r.visible = body
 
 
 # Двухсегментный IK руки: кисть достаёт до точки хвата, локоть смотрит вниз-наружу.
 func _ik_arm(arm: Node3D, fore: Node3D, target: Vector3, pole: Vector3) -> void:
     var s_pos: Vector3 = arm.position
-    var l1: float = 0.30
-    var l2: float = 0.29
+    var l1: float = 0.33
+    var l2: float = 0.32
     var to: Vector3 = target - s_pos
     var dist: float = clampf(to.length(), 0.08, l1 + l2 - 0.005)
     var dir: Vector3 = Vector3(0, -1, 0)
@@ -364,8 +372,16 @@ func _apply_weapon_ik(delta: float, amp: float) -> void:
         return
     ads_t = move_toward(ads_t, 1.0 if ads else 0.0, delta * 7.0)
     kick = move_toward(kick, 0.0, delta * 8.0)
-    var base: Vector3 = (h["low"] as Vector3).lerp(h["ads"] as Vector3, ads_t)
-    var pitch: float = lerpf(float(h["pitch"]), 0.0, ads_t) + pitch_aim * (0.4 + 0.6 * ads_t)
+    var low: Vector3 = h["low"]
+    var low_pitch: float = float(h["pitch"])
+    var low_yaw: float = float(h.get("yaw_low", 0.0))
+    if fp_view:
+        low = h["fp"]
+        low_pitch = float(h["fp_pitch"])
+        low_yaw = 0.0
+    var base: Vector3 = low.lerp(h["ads"] as Vector3, ads_t)
+    var yaw: float = lerpf(low_yaw, float(h.get("yaw_ads", 0.0)), ads_t)
+    var pitch: float = lerpf(low_pitch, 0.0, ads_t) + pitch_aim * (0.4 + 0.6 * ads_t)
     var pos: Vector3 = base + Vector3(0.0, sin(_cycle * 2.0) * 0.012 * amp, kick * 0.06)
     pitch += kick * 0.10
     var pp: float = 0.0
@@ -376,6 +392,7 @@ func _apply_weapon_ik(delta: float, amp: float) -> void:
             var sw: float = smoothstep(0.0, 1.0, pp)
             pos = Vector3(lerpf(0.30, 0.12, sw), lerpf(0.55, 0.0, sw), lerpf(0.20, -0.55, sw))
             pitch = lerpf(1.6, -1.2, sw)
+            yaw = 0.0
         elif _act == "reload":
             pos.y -= 0.12 * ph
             pitch -= 0.4 * ph
@@ -384,11 +401,11 @@ func _apply_weapon_ik(delta: float, amp: float) -> void:
             pitch += 0.3 * ph
     var kk: float = minf(1.0, delta * 20.0)
     weapon_mount.position = weapon_mount.position.lerp(pos, kk)
-    weapon_mount.rotation = Vector3(lerpf(weapon_mount.rotation.x, pitch, kk), 0.0, 0.0)
+    weapon_mount.rotation = Vector3(lerpf(weapon_mount.rotation.x, pitch, kk), lerpf(weapon_mount.rotation.y, yaw, kk), 0.0)
     var mp: Vector3 = weapon_mount.position
     _ik_arm(arm_r, fore_r, mp, Vector3(0.5, -1.0, 0.2))
     if bool(h["two"]):
-        var lt: Vector3 = mp + Basis(Vector3.RIGHT, weapon_mount.rotation.x) * (h["left"] as Vector3)
+        var lt: Vector3 = mp + weapon_mount.basis * (h["left"] as Vector3)
         _ik_arm(arm_l, fore_l, lt, Vector3(-0.5, -1.0, 0.2))
 
 

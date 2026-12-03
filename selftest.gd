@@ -245,6 +245,14 @@ func _run() -> void:
         await _wait(4.0)
     print("SELFTEST: админ-режимы, метание, нокдаун прошли")
 
+    # игрок-кукла и два спавна подряд на одном месте
+    p.spawn_vehicle("vaz")
+    p.spawn_vehicle("vaz")
+    await _wait(1.0)
+    p.knock_down(Vector3(2, 1, 0), 1.2)
+    await _wait(3.5)
+    print("SELFTEST: игрок-ragdoll восстановился: ", p._rag == null)
+
     # просто идём и смотрим на мир
     Ctl.t_move = Vector2(0.0, -1.0)
     Ctl.t_run = true

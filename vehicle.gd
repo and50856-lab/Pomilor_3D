@@ -88,6 +88,8 @@ var _fx_light: OmniLight3D = null
 var _fx_clock: float = 0.0
 var _react_cd: float = 0.0
 var _holes: Array = []
+var _prev_vel: Vector3 = Vector3.ZERO
+var _crash_cd: float = 0.0
 
 
 func setup(id: String, color: Color) -> void:
@@ -605,6 +607,8 @@ func _physics_process(delta: float) -> void:
                 _free_ai(delta)
             _drive(delta)
             _runover()
+            if has_player:
+                _crash_check(delta)
             _visuals(delta)
     _sound(delta)
 
@@ -770,6 +774,22 @@ func _wheel_fx(i: int, contact: Vector3, sl: float, ts: int) -> void:
         if _spark_t <= 0.0:
             _spark_t = 0.08
             Effects.sparks(contact, Vector3.UP)
+
+
+# Сильный удар на скорости от 60 км/ч: игрока выбрасывает через лобовое стекло.
+func _crash_check(delta: float) -> void:
+    _crash_cd -= delta
+    var cur: Vector3 = Vector3(linear_velocity.x, 0.0, linear_velocity.z)
+    var pv: Vector3 = _prev_vel
+    _prev_vel = cur
+    if _crash_cd > 0.0 or Game.player == null:
+        return
+    if pv.length() >= 16.7 and (pv - cur).length() > 8.0:
+        _crash_cd = 3.0
+        if glass_mi != null:
+            glass_mi.visible = false
+        Sfx.play3d("crash", global_position, 4.0, 0.8, 80.0)
+        Game.player.call("crash_eject", pv)
 
 
 func _free_ai(delta: float) -> void:
