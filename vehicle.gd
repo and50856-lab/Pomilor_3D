@@ -876,7 +876,7 @@ func _runover() -> void:
         _recent[bid] = now
         var dmg: float = clampf(absf(speed_ms) * 9.0, 4.0, 180.0)
         if n3.has_method("take_hit"):
-            n3.call("take_hit", "torso", dmg, dirv, self)
+            n3.call("take_hit", "leg" if absf(speed_ms) < 9.0 else "torso", dmg, dirv, self)
         elif n3.has_method("take_damage"):
             n3.call("take_damage", dmg * 0.5, dirv)
             if n3.has_method("hit_by_vehicle"):

@@ -5,6 +5,7 @@ extends Node3D
 # либо через несколько секунд встаёт (нокдаун от удара машиной, взрыва, тяжёлого попадания).
 
 static var count: int = 0
+static var _pm: PhysicsMaterial = null
 
 var rig: Humanoid = null
 var owner_npc = null
@@ -18,6 +19,14 @@ var _hold: PinJoint3D = null
 var _hold_t: float = 0.0
 var _hold_car: Vehicle = null
 var _far_t: float = 0.0
+
+
+static func _phys() -> PhysicsMaterial:
+    if _pm == null:
+        _pm = PhysicsMaterial.new()
+        _pm.friction = 0.9
+        _pm.bounce = 0.0
+    return _pm
 
 
 static func can_spawn() -> bool:
@@ -62,6 +71,8 @@ static func make(rig_: Humanoid, vel: Vector3, push: Vector3, getup_after: float
         rb.mass = float(d[4])
         rb.linear_damp = 0.25
         rb.angular_damp = 3.0
+        rb.continuous_cd = true
+        rb.physics_material_override = _phys()
         var cs := CollisionShape3D.new()
         var kind: String = str(d[2])
         var sz: Vector3 = d[3]
@@ -143,6 +154,8 @@ func _physics_process(delta: float) -> void:
         tr.apply_torque(-tr.angular_velocity * 6.0)
         var hd: RigidBody3D = parts[2]["rb"]
         hd.apply_torque(-hd.angular_velocity * 1.5)
+    if t > 0.05:
+        _limits(delta)
     for pp in parts:
         var rb: RigidBody3D = pp["rb"]
         var pv: Node3D = pp["pv"]
@@ -152,6 +165,58 @@ func _physics_process(delta: float) -> void:
             _get_up()
     elif t > life:
         queue_free()
+
+
+# Мягкие суставные ограничения: колени и локти гнутся в одну сторону, шея и поясница не вращаются как попало.
+func _limits(delta: float) -> void:
+    _cone(1, 0, 0.9, 70.0, delta)
+    _cone(2, 1, 1.0, 50.0, delta)
+    _cone(3, 1, 2.8, 25.0, delta)
+    _cone(5, 1, 2.8, 25.0, delta)
+    _cone(7, 0, 1.9, 40.0, delta)
+    _cone(9, 0, 1.9, 40.0, delta)
+    _hinge(4, 3, -0.15, 2.6, 30.0, delta)
+    _hinge(6, 5, -0.15, 2.6, 30.0, delta)
+    _hinge(8, 7, -2.5, 0.12, 40.0, delta)
+    _hinge(10, 9, -2.5, 0.12, 40.0, delta)
+    _hinge(7, 0, -0.7, 1.9, 40.0, delta)
+    _hinge(9, 0, -0.7, 1.9, 40.0, delta)
+
+
+func _cone(ci: int, pi_: int, max_a: float, k: float, delta: float) -> void:
+    var c: RigidBody3D = parts[ci]["rb"]
+    var p: RigidBody3D = parts[pi_]["rb"]
+    var rel: Basis = p.global_transform.basis.inverse() * c.global_transform.basis
+    var ang: float = acos(clampf(rel.y.y, -1.0, 1.0))
+    if ang <= max_a:
+        return
+    var axis_l: Vector3 = rel.y.cross(Vector3.UP)
+    if axis_l.length() < 0.001:
+        return
+    var axis: Vector3 = p.global_transform.basis * axis_l.normalized()
+    var wrel: Vector3 = c.angular_velocity - p.angular_velocity
+    var tq: Vector3 = axis * ((ang - max_a) * k) - wrel * 3.0
+    c.apply_torque_impulse(tq * delta)
+    p.apply_torque_impulse(-tq * delta)
+
+
+func _hinge(ci: int, pi_: int, lo: float, hi: float, k: float, delta: float) -> void:
+    var c: RigidBody3D = parts[ci]["rb"]
+    var p: RigidBody3D = parts[pi_]["rb"]
+    var rel: Basis = p.global_transform.basis.inverse() * c.global_transform.basis
+    var th: float = atan2(rel.y.z, rel.y.y)
+    var over: float = 0.0
+    if th < lo:
+        over = lo - th
+    elif th > hi:
+        over = hi - th
+    if over == 0.0:
+        return
+    var axis: Vector3 = p.global_transform.basis * Vector3.RIGHT
+    var wrel: Vector3 = c.angular_velocity - p.angular_velocity
+    var tq: Vector3 = axis * (over * k - wrel.dot(axis) * 3.0)
+    c.apply_torque_impulse(tq * delta)
+    p.apply_torque_impulse(-tq * delta)
 
 
 func _get_up() -> void:

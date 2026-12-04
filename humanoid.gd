@@ -6,11 +6,11 @@ extends Node3D
 const HIP_Y: float = 0.92
 # Хват оружия: позиция «оружие у груди» (low), у глаза (ads), позиция левой руки в системе оружия, наклон.
 const HOLD: Dictionary = {
-    "deagle": {"low": Vector3(0.14, 0.22, -0.20), "ads": Vector3(0.0, 0.60, -0.30), "left": Vector3(-0.025, -0.07, -0.02), "pitch": -0.10, "fp": Vector3(0.18, 0.45, -0.44), "fp_pitch": 0.0, "two": true},
-    "ak47": {"low": Vector3(0.24, 0.48, -0.20), "ads": Vector3(0.0, 0.62, -0.30), "left": Vector3(0.0, -0.035, -0.22), "pitch": -0.10, "fp": Vector3(0.18, 0.63, -0.20), "fp_pitch": 0.0, "two": true},
-    "mossberg": {"low": Vector3(0.24, 0.48, -0.20), "ads": Vector3(0.0, 0.62, -0.30), "left": Vector3(0.0, -0.03, -0.22), "pitch": -0.10, "fp": Vector3(0.18, 0.63, -0.20), "fp_pitch": 0.0, "two": true},
-    "rpg": {"low": Vector3(0.24, 0.48, -0.20), "ads": Vector3(0.16, 0.70, -0.16), "left": Vector3(0.0, 0.0, -0.30), "pitch": 0.0, "yaw_low": 0.3, "yaw_ads": 0.1, "fp": Vector3(0.10, 0.66, -0.20), "fp_pitch": 0.0, "two": true},
-    "bat": {"low": Vector3(0.27, -0.03, -0.12), "ads": Vector3(0.27, -0.03, -0.12), "left": Vector3.ZERO, "pitch": -1.0, "fp": Vector3(0.18, 0.36, -0.56), "fp_pitch": 0.35, "two": false},
+    "deagle": {"low": Vector3(0.14, 0.22, -0.20), "ads": Vector3(0.0, 0.60, -0.30), "left": Vector3(-0.025, -0.07, -0.02), "pitch": -0.10, "fp": Vector3(0.16, 0.40, -0.41), "fp_pitch": 0.0, "fp_yaw": 0.0, "two": true},
+    "ak47": {"low": Vector3(0.24, 0.48, -0.20), "ads": Vector3(0.0, 0.62, -0.30), "left": Vector3(0.0, -0.035, -0.20), "pitch": -0.10, "fp": Vector3(0.18, 0.46, -0.32), "fp_pitch": 0.0, "fp_yaw": 0.3, "two": true},
+    "mossberg": {"low": Vector3(0.24, 0.48, -0.20), "ads": Vector3(0.0, 0.62, -0.30), "left": Vector3(0.0, -0.03, -0.20), "pitch": -0.10, "fp": Vector3(0.18, 0.46, -0.32), "fp_pitch": 0.0, "fp_yaw": 0.3, "two": true},
+    "rpg": {"low": Vector3(0.24, 0.48, -0.20), "ads": Vector3(0.16, 0.70, -0.16), "left": Vector3(0.0, 0.0, -0.28), "pitch": 0.0, "yaw_low": 0.3, "yaw_ads": 0.1, "fp": Vector3(0.22, 0.52, -0.26), "fp_pitch": 0.0, "fp_yaw": 0.3, "two": true},
+    "bat": {"low": Vector3(0.27, -0.03, -0.12), "ads": Vector3(0.27, -0.03, -0.12), "left": Vector3.ZERO, "pitch": -1.0, "fp": Vector3(0.18, 0.38, -0.44), "fp_pitch": -0.2, "fp_yaw": 0.0, "two": false},
 }
 
 var skin: Color = Color(0.85, 0.65, 0.5)
@@ -328,13 +328,15 @@ func go_limp() -> void:
 
 
 # Вид от первого лица: голову и руки прячем (руки рисует viewmodel), туловище и ноги видны, если смотреть вниз.
-func set_fp_mode(on: bool, show_body: bool = false) -> void:
+func set_fp_mode(on: bool, _show_body: bool = false) -> void:
+    # Тело всегда на месте (никаких «появлений из ниоткуда»), но в 1-м лице туловище сдвинуто назад,
+    # поэтому оно входит в кадр плавно, только когда смотришь вниз.
     head.visible = not on
-    var body: bool = (not on) or show_body
     for m in torso_meshes:
-        (m as MeshInstance3D).visible = body
-    leg_l.visible = body
-    leg_r.visible = body
+        (m as MeshInstance3D).visible = true
+        (m as MeshInstance3D).position.z = 0.13 if on else 0.0
+    leg_l.visible = true
+    leg_r.visible = true
 
 
 # Двухсегментный IK руки: кисть достаёт до точки хвата, локоть смотрит вниз-наружу.
@@ -378,7 +380,7 @@ func _apply_weapon_ik(delta: float, amp: float) -> void:
     if fp_view:
         low = h["fp"]
         low_pitch = float(h["fp_pitch"])
-        low_yaw = 0.0
+        low_yaw = float(h.get("fp_yaw", 0.0))
     var base: Vector3 = low.lerp(h["ads"] as Vector3, ads_t)
     var yaw: float = lerpf(low_yaw, float(h.get("yaw_ads", 0.0)), ads_t)
     var pitch: float = lerpf(low_pitch, 0.0, ads_t) + pitch_aim * (0.4 + 0.6 * ads_t)
