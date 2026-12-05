@@ -570,8 +570,8 @@ func _process(delta: float) -> void:
     _rot(fore_r, frx, 0.0, 0.0, k)
     _rot(head, head_x, 0.0, 0.0, k)
     if flail > 0.0:
-        var ph: float = float(Time.get_ticks_msec()) * 0.001
-        arm_l.rotation = Vector3(sin(ph * 13.0) * 1.1 * flail - 0.5, 0.0, -0.55 * flail)
-        arm_r.rotation = Vector3(sin(ph * 13.0 + 2.1) * 1.1 * flail - 0.5, 0.0, 0.55 * flail)
-        torso.rotation.x = sin(ph * 8.0) * 0.28 * flail
+        var fph: float = float(Time.get_ticks_msec()) * 0.001
+        arm_l.rotation = Vector3(sin(fph * 13.0) * 1.1 * flail - 0.5, 0.0, -0.55 * flail)
+        arm_r.rotation = Vector3(sin(fph * 13.0 + 2.1) * 1.1 * flail - 0.5, 0.0, 0.55 * flail)
+        torso.rotation.x = sin(fph * 8.0) * 0.28 * flail
     _apply_weapon_ik(delta, amp)

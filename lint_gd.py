@@ -233,6 +233,54 @@ for f, (rawlines, lines) in file_lines.items():
             err(f, i, "else if → в GDScript нужно elif")
         prev = (i, ln)
 
+
+
+def check_dups():
+    """GDScript не разрешает объявить переменную с тем же именем, пока другая такая же ещё в области видимости
+    (даже во вложенном блоке) или совпадающую с параметром функции."""
+    for f in FILES:
+        raw = open(f, encoding="utf-8").read().split("\n")
+        entries = []
+        func_indent = None
+        for i, ln in enumerate(raw, 1):
+            code = re.sub(r'"[^"\n]*"', '""', ln)
+            code = code.split("#")[0].rstrip() if "#" in code and not code.strip().startswith("#") else code
+            if not code.strip() or code.strip().startswith("#"):
+                continue
+            ind = len(code) - len(code.lstrip(" "))
+            m = re.match(r"^\s*(?:static\s+)?func\s+\w+\s*\((.*)\)", code)
+            if m and ind == 0:
+                func_indent = 0
+                entries = []
+                for p in m.group(1).split(","):
+                    nm = re.match(r"\s*(\w+)", p)
+                    if nm:
+                        entries.append((4, nm.group(1)))
+                continue
+            if func_indent is None:
+                continue
+            if ind == 0:
+                func_indent = None
+                entries = []
+                continue
+            entries = [e for e in entries if e[0] <= ind]
+            mv = re.match(r"^\s*var\s+(\w+)", code)
+            if mv:
+                nm = mv.group(1)
+                if any(e[1] == nm for e in entries):
+                    err(f, i, f"переменная \"{nm}\" уже объявлена в этой области видимости")
+                entries.append((ind, nm))
+                continue
+            mf = re.match(r"^\s*for\s+(\w+)\s+in\b", code)
+            if mf:
+                nm = mf.group(1)
+                if any(e[1] == nm for e in entries):
+                    err(f, i, f"переменная цикла \"{nm}\" уже объявлена в этой области видимости")
+                entries.append((ind + 4, nm))
+
+
+check_dups()
+
 print(f"Проверено файлов: {len(FILES)}")
 for w in warns:
     print("ПРЕДУПРЕЖДЕНИЕ:", w)
