@@ -241,6 +241,9 @@ func _run() -> void:
     await _wait(1.5)
     var kn: Array = get_tree().get_nodes_in_group("npcs")
     if kn.size() > 0:
+        (kn[0] as NPC).take_hit("leg", 58.0, Vector3.RIGHT, p)
+        await _wait(1.2)
+        print("SELFTEST: после выстрела в ногу NPC не упал мгновенно: ", (kn[0] as NPC).state != NPC.S.KNOCKED)
         (kn[0] as NPC).knock_down(Vector3(3, 2, 0), 1.5)
         await _wait(4.0)
     print("SELFTEST: админ-режимы, метание, нокдаун прошли")

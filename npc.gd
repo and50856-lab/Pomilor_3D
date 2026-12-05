@@ -40,6 +40,12 @@ var _stuck_t: float = 0.0
 var _stuck_n: int = 0
 var _last_pos: Vector3 = Vector3.ZERO
 var _last_part: String = "torso"
+var balance: float = 100.0
+var leg_hits: int = 0
+var stagger_t: float = 0.0
+var stagger_total: float = 0.1
+var stagger_dir: Vector3 = Vector3.ZERO
+var stagger_spd: float = 0.0
 var on_roof: bool = false
 var _roof_dir: Vector3 = Vector3.ZERO
 var _roof_t: float = 0.0
@@ -238,6 +244,8 @@ func knock_down(vel: Vector3, secs: float, car: Vehicle = null) -> void:
         return
     state = S.KNOCKED
     rig.hands_up = false
+    stagger_t = 0.0
+    rig.flail = 0.0
     remove_from_group("npcs")
     remove_from_group("walkers")
     collision_layer = 0
@@ -249,6 +257,10 @@ func knock_down(vel: Vector3, secs: float, car: Vehicle = null) -> void:
 
 
 func recovered(pos: Vector3, yaw_: float) -> void:
+    rig.flail = 0.0
+    stagger_t = 0.0
+    balance = 100.0
+    leg_hits = 0
     global_position = pos
     yaw = yaw_
     collision_layer = Const.L_CHAR
@@ -352,12 +364,24 @@ func take_hit(part: String, dmg: float, dir: Vector3, shooter) -> void:
         hit_car = sv2
         kvel = -sv2.global_transform.basis.z * sv2.speed_ms * 0.8 + Vector3(0.0, 3.0, 0.0)
         kd = true
-    elif shooter == null or dmg * mult >= 40.0:
+    elif shooter == null:
         kvel = dir.normalized() * clampf(dmg * 0.05, 3.0, 12.0) + Vector3(0.0, 3.0, 0.0)
         kd = true
-    elif dmg * mult >= 22.0 and randf() < 0.3:
-        kd = true
+    else:
+        # Равновесие: попадание сначала качает человека (он пытается устоять), падает он,
+        # только если равновесие кончилось, удар очень сильный или ему прострелили ногу дважды.
+        var impact: float = dmg * mult * (1.4 if part == "leg" else 1.0)
+        if part == "leg":
+            leg_hits += 1
+        balance -= impact
+        if balance <= 0.0 or impact >= 95.0 or leg_hits >= 2:
+            kvel = dir.normalized() * clampf(impact * 0.04, 2.0, 7.0) + Vector3(0.0, 1.5, 0.0)
+            kd = true
+        else:
+            _stagger(dir, impact)
     if kd:
+        balance = 100.0
+        leg_hits = 0
         knock_down(kvel, randf_range(2.5, 4.0), hit_car)
         return
     var w: String = "torso"
@@ -456,6 +480,19 @@ func _physics_process(delta: float) -> void:
         wound_t -= delta
         if wound_t <= 0.0:
             rig.wounded = ""
+    balance = minf(100.0, balance + 22.0 * delta)
+    if stagger_t > 0.0:
+        stagger_t -= delta
+        var sf: float = clampf(stagger_t / maxf(stagger_total, 0.01), 0.0, 1.0)
+        velocity.x = stagger_dir.x * stagger_spd * sf
+        velocity.z = stagger_dir.z * stagger_spd * sf
+        velocity.y = -0.5 if is_on_floor() else velocity.y - 18.0 * delta
+        move_and_slide()
+        rig.speed = Vector2(velocity.x, velocity.z).length()
+        rig.flail = sf
+        if stagger_t <= 0.0:
+            rig.flail = 0.0
+        return
     if on_roof and global_position.y < Const.CURB + 2.0:
         on_roof = false
     if on_roof and (state == S.WALK or state == S.WAIT or state == S.CROSSING or state == S.FLEE or state == S.HURT):
@@ -509,6 +546,16 @@ func _go(tgt: Vector3, spd: float, delta: float) -> void:
     if hs > 0.3:
         yaw = lerp_angle(yaw, atan2(-velocity.x, -velocity.z), minf(1.0, delta * 9.0))
     rig.rotation.y = yaw
+
+
+# Покачнулся: несколько шагов в сторону удара, руки машут, потом выпрямляется.
+func _stagger(dir: Vector3, impact: float) -> void:
+    stagger_total = clampf(0.25 + impact * 0.012, 0.3, 1.1)
+    stagger_t = stagger_total
+    var flat: Vector3 = Vector3(dir.x, 0.0, dir.z)
+    stagger_dir = flat.normalized() if flat.length() > 0.01 else Vector3.ZERO
+    stagger_spd = clampf(impact * 0.05, 1.0, 3.2)
+    rig.flail = 1.0
 
 
 func _near_node(p: Vector3) -> int:
